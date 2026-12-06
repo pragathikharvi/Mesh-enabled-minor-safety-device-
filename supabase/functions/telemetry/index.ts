@@ -14,9 +14,9 @@ Deno.serve(async (req) => {
 
   const url = Deno.env.get("SUPABASE_URL");
   const secretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
-  const serviceKey = secretKeys
-    ? JSON.parse(secretKeys).default
-    : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const parsedSecretKeys = secretKeys ? JSON.parse(secretKeys) : null;
+  const serviceKey = parsedSecretKeys?.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  console.log("Supabase server key configured:", Boolean(serviceKey), "using new secret map:", Boolean(parsedSecretKeys));
   if (!url || !serviceKey) return json({ error: "Server is not configured" }, 500);
 
   const rest = `${url}/rest/v1/helmet_telemetry`;
@@ -24,7 +24,11 @@ Deno.serve(async (req) => {
 
   if (req.method === "GET") {
     const response = await fetch(`${rest}?select=*&order=received_at.desc&limit=300`, { headers });
-    if (!response.ok) return json({ error: "Could not read telemetry" }, 502);
+    if (!response.ok) {
+      const detail = await response.text();
+      console.error("Telemetry database read failed:", response.status, detail);
+      return json({ error: "Could not read telemetry" }, 502);
+    }
     const rows = await response.json();
     const latest: Record<string, unknown> = {};
     for (const row of rows) {
