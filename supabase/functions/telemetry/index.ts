@@ -1,0 +1,83 @@
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-device-token",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { ...corsHeaders, "Content-Type": "application/json" },
+});
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceKey) return json({ error: "Server is not configured" }, 500);
+
+  const rest = `${url}/rest/v1/helmet_telemetry`;
+  const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
+
+  if (req.method === "GET") {
+    const response = await fetch(`${rest}?select=*&order=received_at.desc&limit=300`, { headers });
+    if (!response.ok) return json({ error: "Could not read telemetry" }, 502);
+    const rows = await response.json();
+    const latest: Record<string, unknown> = {};
+    for (const row of rows) {
+      const id = String(row.miner_id || "");
+      const nodeId = id === "HELMET_01" ? "H-01" : id === "HELMET_02" ? "H-02" : id === "HELMET_03" ? "H-03" : id;
+      if (!latest[nodeId]) {
+        latest[nodeId] = {
+          packet_id: row.id,
+          received_at: row.received_at,
+          ch4: row.ch4_ppm,
+          co: row.co_ppm,
+          rssi: row.rssi,
+          fall: row.fall_detected,
+          alert: row.alert_type !== "NONE",
+          last_anchor: row.anchor_id,
+        };
+      }
+    }
+    return json({ latest, latest_event: null });
+  }
+
+  if (req.method === "POST") {
+    const expectedToken = Deno.env.get("DEVICE_TOKEN");
+    const suppliedToken = req.headers.get("x-device-token");
+    if (!expectedToken || !suppliedToken || suppliedToken !== expectedToken) {
+      return json({ error: "Unauthorized device" }, 401);
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: "Invalid JSON" }, 400);
+    }
+
+    const asInt = (value: unknown, fallback: number) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.trunc(number) : fallback;
+    };
+    const row = {
+      miner_id: String(body.miner_id || "HELMET_01").slice(0, 32),
+      anchor_id: String(body.anchor_id || "ANCHOR_01").slice(0, 32),
+      rssi: asInt(body.rssi, -60),
+      ch4_ppm: asInt(body.ch4_ppm, 0),
+      co_ppm: asInt(body.co_ppm, 0),
+      fall_detected: Boolean(body.fall_detected),
+      alert_type: String(body.alert_type || "NONE").slice(0, 32),
+    };
+    const response = await fetch(rest, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify(row),
+    });
+    if (!response.ok) return json({ error: "Could not save telemetry" }, 502);
+    return json({ status: "ok" }, 201);
+  }
+
+  return json({ error: "Method not allowed" }, 405);
+});

@@ -1,0 +1,6 @@
+# Local device credentials must never be committed.
+base_station/device_secrets.h
+supabase/.temp/
+.env
+.env.*
+!.env.example

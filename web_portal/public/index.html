@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Underground Smart Helmet — Live Telemetry Portal</title>
+  <style>
+    :root {
+      --bg: #0b111a;
+      --panel: #131c2a;
+      --border: #233146;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.45;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    .title h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.2px; }
+    .title p { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      background: #1a2638; border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.stale { background: var(--warn); }
+    button, select {
+      background: #1b283b; color: var(--text); border: 1px solid var(--border);
+      padding: 6px 11px; border-radius: 8px; font-size: 0.82rem; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    .banner {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 14px 18px; border-radius: 12px; margin-bottom: 18px;
+      background: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.35);
+      transition: all 0.2s ease;
+    }
+    .banner.warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.55); }
+    .banner.danger {
+      background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.75);
+      animation: pulse 1.1s infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
+    .banner-title { font-weight: 700; font-size: 1.05rem; }
+    .banner-sub { color: var(--muted); font-size: 0.85rem; }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin-bottom: 18px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 16px;
+    }
+    .card-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .card-val { font-size: 1.85rem; font-weight: 700; margin: 6px 0 4px; }
+    .card-sub { font-size: 0.8rem; color: var(--muted); }
+    .bar-track { height: 7px; background: #1c2839; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .bar-fill { height: 100%; width: 0%; background: var(--ok); transition: width 0.25s ease, background 0.25s ease; }
+    .row-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+    @media (max-width: 900px) { .row-2 { grid-template-columns: 1fr; } }
+    canvas { width: 100%; height: 240px; display: block; margin-top: 10px; }
+    .table-wrap { max-height: 270px; overflow-y: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #1d2a3d; }
+    th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600;
+      background: rgba(34, 197, 94, 0.16); color: #86efac;
+    }
+    .tag.warn { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .tag.danger { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title">
+        <h1>Underground Smart Helmet — Telemetry Portal</h1>
+        <p>Receiving HTTP POST at <code>/api/telemetry</code> from ESP32 Base Station</p>
+      </div>
+      <div class="controls">
+        <span class="pill"><span id="connDot" class="dot"></span><span id="connText">Waiting for packets...</span></span>
+        <select id="simType">
+          <option value="NONE">Simulate: NORMAL</option>
+          <option value="GAS_HIGH">Simulate: GAS_HIGH</option>
+          <option value="FALL_WARNING">Simulate: FALL_WARNING</option>
+          <option value="FALL">Simulate: FALL</option>
+        </select>
+        <button onclick="sendSim()">Send Test</button>
+        <button onclick="clearLogs()">Clear</button>
+      </div>
+    </header>
+
+    <div id="alertBanner" class="banner">
+      <div>
+        <div id="bannerTitle" class="banner-title">Status: Waiting for Helmet Telemetry</div>
+        <div id="bannerSub" class="banner-sub">Power on HELMET_01 &amp; BASE_STATION or click "Send Test" to preview</div>
+      </div>
+      <div id="packetMeta" class="banner-sub">Packets: 0</div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-label">Node / Anchor</div>
+        <div id="nodeVal" class="card-val" style="font-size:1.35rem;">--</div>
+        <div id="nodeSub" class="card-sub">Anchor: --</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Methane (CH&#8324;)</div>
+        <div id="ch4Val" class="card-val">-- <span style="font-size:0.9rem;color:var(--muted)">ppm</span></div>
+        <div class="card-sub">Danger threshold: &gt; 1000 ppm</div>
+        <div class="bar-track"><div id="ch4Bar" class="bar-fill"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Carbon Monoxide (CO)</div>
+        <div id="coVal" class="card-val">-- <span style="font-size:0.9rem;color:var(--muted)">ppm</span></div>
+        <div class="card-sub">Danger threshold: &gt; 50 ppm</div>
+        <div class="bar-track"><div id="coBar" class="bar-fill"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Signal Strength (RSSI)</div>
+        <div id="rssiVal" class="card-val">-- <span style="font-size:0.9rem;color:var(--muted)">dBm</span></div>
+        <div id="rssiSub" class="card-sub">Proximity: --</div>
+        <div class="bar-track"><div id="rssiBar" class="bar-fill"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Fall Detection</div>
+        <div id="fallVal" class="card-val" style="font-size:1.4rem;">--</div>
+        <div id="fallSub" class="card-sub">Last update: --</div>
+      </div>
+    </div>
+
+    <div class="row-2">
+      <div class="card">
+        <div class="card-label">Live Gas &amp; RSSI Trend (Last 40 Packets)</div>
+        <canvas id="trendChart"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-label">Recent Telemetry Log</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Time</th><th>CH&#8324;</th><th>CO</th><th>RSSI</th><th>Alert</th></tr>
+            </thead>
+            <tbody id="logBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let packets = [];
+    let lastRxTime = 0;
+
+    function fmtTime(iso) {
+      const d = new Date(iso);
+      return isNaN(d) ? "--" : d.toLocaleTimeString();
+    }
+
+    function proximityLabel(rssi) {
+      if (rssi >= -55) return "Very Close (< 3m)";
+      if (rssi >= -68) return "Near (3m - 10m)";
+      if (rssi >= -78) return "Medium (10m - 20m)";
+      return "Far / Weak Signal";
+    }
+
+    function alertClass(type) {
+      if (type === "FALL" || type === "GAS_HIGH") return "danger";
+      if (type === "FALL_WARNING") return "warn";
+      return "";
+    }
+
+    function renderAll() {
+      const latest = packets.length ? packets[packets.length - 1] : null;
+      document.getElementById("packetMeta").textContent = `Packets: ${packets.length}`;
+
+      if (!latest) {
+        document.getElementById("nodeVal").textContent = "--";
+        document.getElementById("nodeSub").textContent = "Anchor: --";
+        document.getElementById("ch4Val").innerHTML = `-- <span style="font-size:0.9rem;color:var(--muted)">ppm</span>`;
+        document.getElementById("coVal").innerHTML = `-- <span style="font-size:0.9rem;color:var(--muted)">ppm</span>`;
+        document.getElementById("rssiVal").innerHTML = `-- <span style="font-size:0.9rem;color:var(--muted)">dBm</span>`;
+        document.getElementById("fallVal").textContent = "--";
+        document.getElementById("logBody").innerHTML = "";
+        drawChart();
+        return;
+      }
+
+      document.getElementById("nodeVal").textContent = latest.miner_id;
+      document.getElementById("nodeSub").textContent = `Anchor: ${latest.anchor_id}`;
+
+      document.getElementById("ch4Val").innerHTML = `${latest.ch4_ppm} <span style="font-size:0.9rem;color:var(--muted)">ppm</span>`;
+      const ch4Pct = Math.min(100, Math.round((latest.ch4_ppm / 2500) * 100));
+      const ch4Bar = document.getElementById("ch4Bar");
+      ch4Bar.style.width = ch4Pct + "%";
+      ch4Bar.style.background = latest.ch4_ppm > 1000 ? "var(--danger)" : "var(--ok)";
+
+      document.getElementById("coVal").innerHTML = `${latest.co_ppm} <span style="font-size:0.9rem;color:var(--muted)">ppm</span>`;
+      const coPct = Math.min(100, Math.round((latest.co_ppm / 120) * 100));
+      const coBar = document.getElementById("coBar");
+      coBar.style.width = coPct + "%";
+      coBar.style.background = latest.co_ppm > 50 ? "var(--danger)" : "var(--ok)";
+
+      document.getElementById("rssiVal").innerHTML = `${latest.rssi} <span style="font-size:0.9rem;color:var(--muted)">dBm</span>`;
+      document.getElementById("rssiSub").textContent = `Proximity: ${proximityLabel(latest.rssi)}`;
+      const rssiPct = Math.max(5, Math.min(100, Math.round(((latest.rssi + 95) / 55) * 100)));
+      const rssiBar = document.getElementById("rssiBar");
+      rssiBar.style.width = rssiPct + "%";
+      rssiBar.style.background = "var(--accent)";
+
+      document.getElementById("fallVal").textContent =
+        latest.fall_detected ? "CONFIRMED FALL" : (latest.alert_type === "FALL_WARNING" ? "PRE-ALERT (10s)" : "NORMAL");
+      document.getElementById("fallSub").textContent = `Last update: ${fmtTime(latest.received_at)}`;
+
+      const banner = document.getElementById("alertBanner");
+      const cls = alertClass(latest.alert_type);
+      banner.className = "banner" + (cls ? " " + cls : "");
+      const titleMap = {
+        NONE: "Status: ALL CLEAR — Miner Safe",
+        GAS_HIGH: "CRITICAL ALERT: Hazardous Gas Concentration Detected!",
+        FALL_WARNING: "WARNING: Impact Detected — 10s Upright Cancel Window Active",
+        FALL: "EMERGENCY: Confirmed Fall Detected!"
+      };
+      document.getElementById("bannerTitle").textContent = titleMap[latest.alert_type] || `Alert: ${latest.alert_type}`;
+      document.getElementById("bannerSub").textContent = `${latest.miner_id} via ${latest.anchor_id} at ${fmtTime(latest.received_at)}`;
+
+      const recent = packets.slice(-25).reverse();
+      document.getElementById("logBody").innerHTML = recent.map((p) => {
+        const tc = alertClass(p.alert_type);
+        return `<tr>
+          <td>${fmtTime(p.received_at)}</td>
+          <td>${p.ch4_ppm}</td>
+          <td>${p.co_ppm}</td>
+          <td>${p.rssi}</td>
+          <td><span class="tag ${tc}">${p.alert_type}</span></td>
+        </tr>`;
+      }).join("");
+
+      drawChart();
+    }
+
+    function drawChart() {
+      const canvas = document.getElementById("trendChart");
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = 240 * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      const w = rect.width, h = 240;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#1f2c3f";
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) {
+        const y = (h / 4) * i;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      const slice = packets.slice(-40);
+      if (slice.length < 2) {
+        ctx.fillStyle = "#8b9bb4";
+        ctx.font = "13px sans-serif";
+        ctx.fillText("Waiting for >= 2 packets to plot trend...", 14, h / 2);
+        return;
+      }
+
+      function plotSeries(values, minV, maxV, color) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        values.forEach((v, idx) => {
+          const x = (idx / (slice.length - 1)) * (w - 20) + 10;
+          const norm = Math.max(0, Math.min(1, (v - minV) / (maxV - minV)));
+          const y = h - 20 - norm * (h - 40);
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+
+      plotSeries(slice.map(p => p.ch4_ppm), 0, 2500, "#38bdf8");
+      plotSeries(slice.map(p => p.co_ppm), 0, 120, "#f59e0b");
+      plotSeries(slice.map(p => p.rssi), -95, -35, "#22c55e");
+
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = "#38bdf8"; ctx.fillText("CH4 (0-2500 ppm)", 10, 14);
+      ctx.fillStyle = "#f59e0b"; ctx.fillText("CO (0-120 ppm)", 130, 14);
+      ctx.fillStyle = "#22c55e"; ctx.fillText("RSSI (-95 to -35 dBm)", 235, 14);
+    }
+
+    setInterval(() => {
+      const dot = document.getElementById("connDot");
+      const txt = document.getElementById("connText");
+      if (!lastRxTime) return;
+      const ageSec = (Date.now() - lastRxTime) / 1000;
+      if (ageSec <= 5) {
+        dot.className = "dot live";
+        txt.textContent = "LIVE";
+      } else {
+        dot.className = "dot stale";
+        txt.textContent = `Last packet ${Math.floor(ageSec)}s ago`;
+      }
+    }, 1000);
+
+    const es = new EventSource("/api/stream");
+    es.addEventListener("init", (e) => {
+      const payload = JSON.parse(e.data);
+      packets = payload.history || [];
+      if (packets.length) lastRxTime = Date.now();
+      renderAll();
+    });
+    es.addEventListener("telemetry", (e) => {
+      const entry = JSON.parse(e.data);
+      packets.push(entry);
+      if (packets.length > 200) packets.shift();
+      lastRxTime = Date.now();
+      document.getElementById("connDot").className = "dot live";
+      document.getElementById("connText").textContent = "LIVE";
+      renderAll();
+    });
+
+    async function sendSim() {
+      const type = document.getElementById("simType").value;
+      const samples = {
+        NONE: { ch4_ppm: 145, co_ppm: 7, rssi: -56, fall_detected: false },
+        GAS_HIGH: { ch4_ppm: 1680, co_ppm: 84, rssi: -61, fall_detected: false },
+        FALL_WARNING: { ch4_ppm: 130, co_ppm: 6, rssi: -58, fall_detected: false },
+        FALL: { ch4_ppm: 135, co_ppm: 6, rssi: -63, fall_detected: true }
+      };
+      const s = samples[type] || samples.NONE;
+      await fetch("/api/telemetry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          miner_id: "HELMET_01",
+          anchor_id: "ANCHOR_01",
+          rssi: s.rssi,
+          ch4_ppm: s.ch4_ppm,
+          co_ppm: s.co_ppm,
+          fall_detected: s.fall_detected,
+          alert_type: type
+        })
+      });
+    }
+
+    async function clearLogs() {
+      await fetch("/api/clear", { method: "POST" });
+    }
+
+    window.addEventListener("resize", drawChart);
+  </script>
+</body>
+</html>
