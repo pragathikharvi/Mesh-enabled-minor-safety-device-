@@ -2,142 +2,272 @@
   const mount = document.getElementById("college-building-map");
   if (!mount) return;
 
-  const floors = [
-    { id: "B1", name: "Basement 1", use: "Entrance and helmet check-in", rooms: ["Entry lobby", "Helmet project lab", "Service room"] },
-    { id: "B2", name: "Basement 2", use: "Sensor and integration labs", rooms: ["Sensor test lab", "Helmet integration lab", "Electrical room"] },
-    { id: "B3", name: "Basement 3", use: "Monitoring and rescue area", rooms: ["Control room", "Rescue practice lab", "Equipment room"] },
-  ];
-
-  const anchorFloor = {
-    ANCHOR_01: "B1",
-    ANCHOR_B1: "B1",
-    ANCHOR_B2: "B2",
-    ANCHOR_B3: "B3",
-  };
-
-  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[ch]);
-
   mount.innerHTML = `
-    <div class="cb-map-head">
+    <div class="b3d-heading">
       <div>
-    <div class="cb-map-kicker">COLLEGE BUILDING - 3 UNDERGROUND FLOORS</div>
-        <h2>Helmet floor tracker</h2>
-        <p>Blueprint view - all three floors share the same left-side stairwell. One helmet is shown.</p>
+        <span class="b3d-kicker">COLLEGE BUILDING - PHOTO-BASED DEMO MODEL</span>
+        <h2>Three-floor building map</h2>
+        <p>Stairwell at the same front-left corner on every floor. Drag to rotate; scroll to zoom.</p>
       </div>
-      <div class="cb-live-badge" id="cb-live-status">DEMO - 1 HELMET</div>
+      <span class="b3d-state" id="b3d-state">DEMO - ONE HELMET</span>
     </div>
-    <div class="cb-floor-stack">
-      ${floors.map((floor) => `
-        <section class="cb-floor-row" data-floor-row="${floor.id}" aria-label="${floor.name}">
-          <div class="cb-stair-cell" aria-label="Shared stairwell, same left-side position on every floor">
-            <span class="cb-stair-tag">STAIRS - ${floor.id}</span>
-            <svg viewBox="0 0 100 60" aria-hidden="true"><path d="M12 49h16V39h15V29h15V19h15V9h15"/><path d="M12 53h76" opacity=".35"/></svg>
-            <small>UP / DOWN</small>
-          </div>
-          <div class="cb-floor-card">
-            <div class="cb-floor-info">
-              <span class="cb-floor-code">${floor.id} - UNDERGROUND</span>
-              <strong>${floor.name}</strong>
-              <small>${floor.use}</small>
-              <span class="cb-anchor-label" id="cb-anchor-${floor.id}">Floor plan - ${floor.id}</span>
-            </div>
-            <div class="cb-floor-plan">
-              <div class="cb-room">${floor.rooms[0]}</div>
-              <div class="cb-room lab">${floor.rooms[1]}</div>
-              <div class="cb-room">${floor.rooms[2]}</div>
-              <div class="cb-room corridor">MAIN CORRIDOR - CONNECTED TO LEFT STAIRWELL</div>
-              <div class="cb-marker-bay" id="cb-markers-${floor.id}" aria-live="polite"><span class="cb-empty">No helmet marker</span></div>
-            </div>
-          </div>
-        </section>`).join("")}
+    <div class="b3d-stage">
+      <canvas id="building3d-canvas" role="img" aria-label="Interactive 3D model of a three-floor college building with one helmet marker and a stairwell at the front-left corner.">
+        Three-floor college building with a stairwell at the front-left corner.
+      </canvas>
+      <div class="b3d-help">DRAG TO ROTATE <span>•</span> SCROLL TO ZOOM</div>
+      <button class="b3d-reset" id="b3d-reset" type="button">Reset view</button>
     </div>
-    <div class="cb-map-foot">
-      <span id="cb-floor-note">Demo preview shows one helmet. Direct base-station telemetry cannot identify its floor without a floor sensor or floor anchors.</span>
-      <span class="cb-unlocated" id="cb-unlocated" hidden></span>
+    <div class="b3d-floor-key" aria-label="Building floors">
+      <span><i></i>Floor 1 - Ground</span><span><i></i>Floor 2</span><span><i></i>Floor 3</span>
+      <small id="b3d-location-note">Demo marker moves between floors for presentation.</small>
     </div>`;
 
-  function floorFor(node, source) {
-    if (source === "demo") {
-      const depth = Number(node.depth);
-      return depth >= 65 ? "B3" : depth >= 35 ? "B2" : "B1";
+  const canvas = document.getElementById("building3d-canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const faces = [];
+  const lines = [];
+  const box = (x, y, z, w, h, d, color) => {
+    const x0 = x - w / 2, x1 = x + w / 2;
+    const y0 = y - h / 2, y1 = y + h / 2;
+    const z0 = z - d / 2, z1 = z + d / 2;
+    const v = [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+    const colors = [color.back || "#74482f", color.front || color.base || "#a96e4b", color.left || "#805137", color.right || "#bd815a", color.top || "#d2a078", color.bottom || "#5f422f"];
+    const sides = [[4,5,6,7],[1,0,3,2],[0,4,7,3],[5,1,2,6],[3,7,6,2],[0,1,5,4]];
+    sides.forEach((indices, i) => faces.push({ points: indices.map(k => v[k]), color: colors[i] }));
+  };
+  const beam = (a, b, width, color) => {
+    lines.push({ a, b, width, color });
+  };
+  const building = {
+    width: 10,
+    depth: 4.6,
+    floorHeight: 1.78,
+    front: 2.32,
+  };
+
+  // Ground apron and the raised foundation.
+  box(0, -0.20, 0, 13.2, 0.18, 8.0, { base: "#71817a", top: "#aeb8aa", front: "#65736d", left: "#59655f", right: "#7c8980" });
+  box(0, 0.02, 0, 10.45, 0.32, 5.05, { base: "#8a745f", top: "#ccb89b", front: "#765d49", left: "#624c3b", right: "#94755b" });
+
+  // Three structural floor plates, side walls and the rear wall. The front is
+  // deliberately open between columns so the model reads as a cutaway diorama.
+  for (let floor = 0; floor < 3; floor++) {
+    const baseY = 0.18 + floor * building.floorHeight;
+    const midY = baseY + building.floorHeight / 2;
+    box(0, baseY, 0, 10.0, 0.16, 4.72, { base: "#95745e", top: "#e2c7a3", front: "#88664e", left: "#6a503d", right: "#a47b5a" });
+    box(0, midY, -2.13, 9.9, 1.62, 0.24, { base: "#9b6245", front: "#9b6245", left: "#774b37", right: "#aa7050" });
+    box(-4.84, midY, 0, 0.30, 1.62, 4.45, { base: "#8f5b40", front: "#a66d4d", left: "#744a36", right: "#b07956" });
+    box(4.84, midY, 0, 0.30, 1.62, 4.45, { base: "#8f5b40", front: "#a66d4d", left: "#744a36", right: "#b07956" });
+
+    // Warm brick piers frame broad blue-tinted windows like the reference photo.
+    for (const x of [-4.72, -3.64, -2.22, -0.78, 0.68, 2.14, 3.60, 4.72]) {
+      box(x, midY, building.front, 0.22, 1.62, 0.24, { base: "#985f42", front: "#b77a55", left: "#805139", right: "#c18862" });
     }
-    const declared = String(node.floor || "").toUpperCase();
-    if (floors.some((floor) => floor.id === declared)) return declared;
-    
-    return anchorFloor[String(node.anchor || "").toUpperCase()] || null;
+    for (let bay = 0; bay < 5; bay++) {
+      const x = -2.93 + bay * 1.43;
+      box(x, midY + 0.02, building.front + 0.045, 1.22, 1.05, 0.07, { base: "#254c5a", front: "#528091", left: "#305a69", right: "#6f9cac", top: "#abc5c6" });
+      box(x, midY + 0.02, building.front + 0.09, 0.055, 1.05, 0.035, { base: "#d9d0bb", front: "#eee4cc", top: "#fff3d9" });
+      box(x, midY + 0.02, building.front + 0.10, 1.22, 0.055, 0.04, { base: "#d9d0bb", front: "#eee4cc", top: "#fff3d9" });
+      box(x, midY - 0.51, building.front + 0.13, 1.30, 0.09, 0.18, { base: "#d8d0bd", front: "#eee4d4", top: "#fff8e9" });
+      box(x, midY + 0.56, building.front + 0.12, 1.34, 0.08, 0.16, { base: "#d8d0bd", front: "#eee4d4", top: "#fff8e9" });
+    }
+    box(0, baseY + 0.06, building.front + 0.08, 9.8, 0.12, 0.16, { base: "#c08a64", front: "#d19a70", top: "#e3b088" });
   }
 
-  function render() {
+  // Flat roof cap and a compact rooftop parapet.
+  box(0, 5.60, 0, 10.45, 0.23, 5.05, { base: "#94745e", top: "#d5c2a8", front: "#aa7250", left: "#78513c", right: "#bd825d" });
+  box(0, 5.82, -2.1, 10.2, 0.24, 0.24, { base: "#8d6048", front: "#a97555", top: "#d7b395" });
+  box(-4.95, 5.82, 0, 0.24, 0.24, 4.2, { base: "#8d6048", front: "#a97555", top: "#d7b395" });
+  box(4.95, 5.82, 0, 0.24, 0.24, 4.2, { base: "#8d6048", front: "#a97555", top: "#d7b395" });
+
+  // One exposed stair tower at the front-left corner; each flight rises at the
+  // same corner and lands at the next floor.
+  const stairX = -4.10;
+  const stairFront = 2.64;
+  const stairBack = 0.78;
+  for (let floor = 0; floor < 3; floor++) {
+    const baseY = 0.22 + floor * building.floorHeight;
+    box(stairX, baseY + 0.035, 1.68, 1.18, 0.09, 1.82, { base: "#786149", front: "#9d8063", top: "#c1a27f" });
+    for (let step = 0; step < 9; step++) {
+      const t = (step + 1) / 9;
+      box(stairX, baseY + 0.14 + t * 1.34, stairFront - t * 1.57, 0.91, 0.075, 0.30, { base: "#554536", front: "#c3a17a", top: "#dfc09a" });
+    }
+    const railA = [stairX + 0.56, baseY + 0.18, stairFront - 0.06];
+    const railB = [stairX + 0.56, baseY + 1.56, stairBack + 0.05];
+    const railC = [stairX - 0.56, baseY + 0.18, stairFront - 0.06];
+    const railD = [stairX - 0.56, baseY + 1.56, stairBack + 0.05];
+    beam(railA, railB, 3, "#e4c99f");
+    beam(railC, railD, 3, "#e4c99f");
+    for (let post = 0; post <= 4; post++) {
+      const t = post / 4;
+      for (const [x, a, b] of [[stairX + 0.56, railA, railB], [stairX - 0.56, railC, railD]]) {
+        const y = a[1] + (b[1] - a[1]) * t;
+        const z = a[2] + (b[2] - a[2]) * t;
+        beam([x, y - 0.16, z], [x, y, z], 1.5, "#cfb18a");
+      }
+    }
+    box(stairX, baseY + 1.70, 0.90, 1.15, 0.08, 1.70, { base: "#786149", front: "#9d8063", top: "#c1a27f" });
+  }
+  for (const x of [stairX - 0.62, stairX + 0.62]) {
+    beam([x, 0.12, 2.68], [x, 5.58, 2.68], 5, "#d6b28a");
+  }
+  beam([stairX - 0.62, 5.58, 2.68], [stairX + 0.62, 5.58, 2.68], 5, "#d6b28a");
+
+  // Low entry steps and a small campus sign echo details visible in the photo.
+  for (let step = 0; step < 4; step++) {
+    box(0.15, -0.02 - step * 0.075, 2.85 + step * 0.25, 3.5, 0.10, 0.42, { base: "#777b73", front: "#a5a69c", top: "#c6c4b5" });
+  }
+  box(1.65, 2.56, 2.64, 1.00, 0.60, 0.10, { base: "#087eac", front: "#0c9bc9", top: "#53c8e6" });
+
+  let yaw = -0.48;
+  let pitch = 0.18;
+  let zoom = 1;
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let frame = 0;
+  let lastSize = "";
+  const markerMap = { ANCHOR_01: 0, ANCHOR_B1: 0, ANCHOR_B2: 1, ANCHOR_B3: 2 };
+  const colorList = faces.map(face => face.color);
+
+  function project(point, width, height, scale) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const x = point[0] * cy - point[2] * sy;
+    const z = point[0] * sy + point[2] * cy;
+    const y = point[1] * cp - z * sp;
+    const depth = point[1] * sp + z * cp;
+    return { x: width * 0.50 + x * scale, y: height * 0.58 - y * scale, depth };
+  }
+
+  function hexRgb(color) {
+    const c = color.replace("#", "");
+    return [parseInt(c.slice(0,2),16), parseInt(c.slice(2,4),16), parseInt(c.slice(4,6),16)];
+  }
+
+  function draw() {
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const sizeKey = `${Math.round(bounds.width*dpr)}x${Math.round(bounds.height*dpr)}`;
+    if (sizeKey !== lastSize) {
+      canvas.width = Math.round(bounds.width*dpr);
+      canvas.height = Math.round(bounds.height*dpr);
+      lastSize = sizeKey;
+    }
+    const width = bounds.width, height = bounds.height;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const gradient = ctx.createLinearGradient(0,0,0,height);
+    gradient.addColorStop(0,"#172f43");
+    gradient.addColorStop(1,"#091a2a");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0,0,width,height);
+
+    const scale = Math.min(width/16.0, height/9.1) * zoom;
+    // Blueprint-like floor grid and soft ground shadow.
+    ctx.strokeStyle = "#67a2c31a";
+    ctx.lineWidth = 1;
+    for (let x = -width; x < width*2; x += 30) {
+      ctx.beginPath(); ctx.moveTo(x,height*0.78); ctx.lineTo(width/2+(x-width/2)*0.65,height); ctx.stroke();
+    }
+    ctx.fillStyle = "#030a1280";
+    ctx.beginPath(); ctx.ellipse(width*0.51,height*0.81,width*0.27,height*0.055,-0.04,0,Math.PI*2); ctx.fill();
+
+    const projected = faces.map(face => {
+      const points = face.points.map(point => project(point,width,height,scale));
+      return { points, depth: points.reduce((sum,p)=>sum+p.depth,0)/points.length, color: face.color };
+    }).sort((a,b)=>a.depth-b.depth);
+    for (const face of projected) {
+      const [r,g,b] = hexRgb(face.color);
+      ctx.beginPath();
+      ctx.moveTo(face.points[0].x,face.points[0].y);
+      for (let i=1;i<face.points.length;i++) ctx.lineTo(face.points[i].x,face.points[i].y);
+      ctx.closePath();
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fill();
+      ctx.strokeStyle = "#33251e70";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+
+    // Stair rails are drawn above the open stair flight so the corner location is clear.
+    for (const item of lines) {
+      const a = project(item.a,width,height,scale), b = project(item.b,width,height,scale);
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = item.width;
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+    }
+
+    const floors = [
+      { name: "FLOOR 1 - GROUND", y: 1.02 },
+      { name: "FLOOR 2", y: 2.80 },
+      { name: "FLOOR 3", y: 4.58 },
+    ];
+    ctx.font = "800 10px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    for (let i=0;i<floors.length;i++) {
+      const p = project([4.25,floors[i].y,2.48],width,height,scale);
+      ctx.fillStyle = "#0b2639e8";
+      ctx.fillRect(p.x-54,p.y-11,108,22);
+      ctx.strokeStyle = "#78b7d5";
+      ctx.strokeRect(p.x-54,p.y-11,108,22);
+      ctx.fillStyle = "#e2f5ff";
+      ctx.textAlign = "center";
+      ctx.fillText(floors[i].name,p.x,p.y+0.5);
+    }
+
     const state = window.__MINE_BRIDGE?.getState?.();
-    if (!state?.nodes) return;
-    const source = state.source || "demo";
-    const assigned = Object.fromEntries(floors.map((floor) => [floor.id, []]));
-    const unknown = [];
-
-    // This project currently has one physical helmet. Ignore the extra simulated
-    // dashboard nodes so the building blueprint always shows only H-01.
-    const node = state.nodes["H-01"] || Object.values(state.nodes)[0];
-    const id = "H-01";
-    if (node) {
-      const floor = floorFor(node, source);
-      if (floor) assigned[floor].push({ id, node });
-      else if ((source === "hardware" || source === "stale") && node.lastSeen) unknown.push(id);
+    const node = state?.nodes?.["H-01"];
+    let floorIndex = null;
+    let isDemo = !state || state.source === "demo";
+    if (isDemo) floorIndex = Math.floor(Date.now()/6500)%3;
+    else if (node) {
+      const floor = String(node.floor || "").toUpperCase();
+      if (["F1","FLOOR 1","1","B1","ANCHOR_01","ANCHOR_B1"].includes(floor)) floorIndex = 0;
+      else if (["F2","FLOOR 2","2","B2","ANCHOR_B2"].includes(floor)) floorIndex = 1;
+      else if (["F3","FLOOR 3","3","B3","ANCHOR_B3"].includes(floor)) floorIndex = 2;
+      else floorIndex = markerMap[String(node.anchor || "").toUpperCase()] ?? null;
     }
 
-    let liveMarkers = 0;
-    for (const floor of floors) {
-      const row = mount.querySelector(`[data-floor-row="${floor.id}"]`);
-      const bay = document.getElementById(`cb-markers-${floor.id}`);
-      const anchorLabel = document.getElementById(`cb-anchor-${floor.id}`);
-      const occupants = assigned[floor.id];
-      row.classList.toggle("is-live", source === "hardware" && occupants.length > 0);
-      bay.replaceChildren();
-      if (!occupants.length) {
-        const empty = document.createElement("span");
-        empty.className = "cb-empty";
-        empty.textContent = source === "hardware" ? "No floor reading from direct link" : source === "stale" ? "Floor not in last-known data" : "No helmet assigned to this floor";
-        bay.append(empty);
-        anchorLabel.textContent = source === "hardware" ? `No recent ${floor.id} anchor` : `Demo floor · ${floor.id}`;
-        continue;
-      }
-
-      const anchors = new Set();
-      for (const { id, node } of occupants) {
-        const marker = document.createElement("button");
-        marker.type = "button";
-        marker.className = "cb-worker-marker";
-        if (source === "hardware" || source === "stale") {
-          marker.classList.add("live");
-          if (source === "hardware") liveMarkers++;
-        }
-        if (source === "stale") marker.classList.add("stale");
-        if (node.status === "danger") marker.classList.add("danger");
-        const markerStatus = source === "hardware" ? "LIVE" : source === "stale" ? "LAST KNOWN" : "DEMO";
-        marker.setAttribute("aria-label", `${id}, ${markerStatus}, ${floor}, ${node.zone || "building area"}`);
-        const markerDetail = source === "demo" ? floor : (node.anchor || floor);
-        marker.innerHTML = `<span class="cb-marker-dot"></span><strong>${escapeHtml(id)}</strong><small>${markerStatus} - ${escapeHtml(markerDetail)}</small>`;
-        marker.addEventListener("click", () => window.__MINE_BRIDGE?.selectNode?.(id));
-        bay.append(marker);
-        if (node.anchor) anchors.add(node.anchor);
-      }
-      anchorLabel.textContent = (source === "hardware" || source === "stale") && anchors.size ? `Anchor: ${Array.from(anchors).join(", ")}` : "Demo floor marker";
+    if (floorIndex !== null) {
+      const floorY = [0.98,2.76,4.54][floorIndex];
+      const marker = project([0.3,floorY,2.62],width,height,scale);
+      const pulse = 7 + Math.sin(Date.now()/220)*2;
+      ctx.beginPath(); ctx.arc(marker.x,marker.y,pulse+7,0,Math.PI*2); ctx.fillStyle = "#54f0c62b"; ctx.fill();
+      ctx.beginPath(); ctx.arc(marker.x,marker.y,pulse,0,Math.PI*2); ctx.fillStyle = isDemo ? "#ffcf6e" : "#5ff0c5"; ctx.fill();
+      ctx.lineWidth=2;ctx.strokeStyle="#f4fff9";ctx.stroke();
+      ctx.fillStyle="#061b25";ctx.font="900 9px system-ui,sans-serif";ctx.textAlign="center";ctx.fillText("H",marker.x,marker.y+3);
+      const badgeText = isDemo ? "H-01 - DEMO" : "H-01 - LIVE";
+      ctx.font="800 10px system-ui,sans-serif";
+      const badgeWidth=ctx.measureText(badgeText).width+18;
+      ctx.fillStyle=isDemo?"#443718":"#103c35";ctx.fillRect(marker.x-badgeWidth/2,marker.y-31,badgeWidth,18);
+      ctx.strokeStyle=isDemo?"#f3c86b":"#5fe5bd";ctx.strokeRect(marker.x-badgeWidth/2,marker.y-31,badgeWidth,18);
+      ctx.fillStyle="#f5fff9";ctx.fillText(badgeText,marker.x,marker.y-19);
+      document.getElementById("b3d-state").textContent = isDemo ? `DEMO - FLOOR ${floorIndex+1}` : `LIVE - FLOOR ${floorIndex+1}`;
+      document.getElementById("b3d-location-note").textContent = isDemo
+        ? "Demo marker cycles between floors; actual floor needs a floor sensor or floor anchors."
+        : "Live sensor link; floor is estimated only when a floor sensor or floor anchor reports it.";
+    } else {
+      document.getElementById("b3d-state").textContent = state?.source === "hardware" ? "LIVE DATA - FLOOR UNKNOWN" : "LAST KNOWN - FLOOR UNKNOWN";
+      document.getElementById("b3d-location-note").textContent = "H-01 is connected to the base station, but the current hardware cannot identify its floor.";
     }
-
-    const badge = document.getElementById("cb-live-status");
-    badge.classList.toggle("live", source === "hardware" && liveMarkers > 0);
-    badge.classList.toggle("stale", source === "stale");
-    badge.textContent = source === "hardware" ? (liveMarkers ? `LIVE · ${liveMarkers} HELMET${liveMarkers === 1 ? "" : "S"}` : "LIVE · FLOOR UNKNOWN") : source === "stale" ? "STALE · LAST KNOWN" : "DEMO - 1 HELMET";
-    document.getElementById("cb-floor-note").textContent = source === "hardware"
-      ? "Direct base-station link is live. Without floor anchors or an elevation sensor, the helmet floor cannot be determined."
-      : source === "stale" ? "Showing last known floor from telemetry. The marker is not current until a fresh helmet packet arrives."
-        : "Demo preview shows one helmet. Direct base-station telemetry cannot identify its floor without a floor sensor or floor anchors.";
-    const unknownLabel = document.getElementById("cb-unlocated");
-    unknownLabel.hidden = unknown.length === 0;
-    unknownLabel.textContent = unknown.length ? `H-01 is connected to the base station, but its floor is unknown without a floor sensor or floor anchors.` : "";
+    // Corner callout for the shared stairwell.
+    const stairLabel = project([stairX,5.35,2.78],width,height,scale);
+    ctx.font="900 9px system-ui,sans-serif";ctx.textAlign="center";ctx.fillStyle="#dff8ff";
+    ctx.fillText("STAIRS - SAME CORNER",stairLabel.x,stairLabel.y-19);
+    frame = requestAnimationFrame(draw);
   }
 
-  render();
-  setInterval(render, 1000);
+  canvas.addEventListener("pointerdown", event => { dragging=true; lastX=event.clientX;lastY=event.clientY;canvas.setPointerCapture(event.pointerId); });
+  canvas.addEventListener("pointermove", event => { if(!dragging)return; const dx=event.clientX-lastX,dy=event.clientY-lastY;lastX=event.clientX;lastY=event.clientY;yaw+=dx*0.008;pitch=Math.max(-0.02,Math.min(0.62,pitch-dy*0.004)); });
+  const stopDrag=()=>{dragging=false;};
+  canvas.addEventListener("pointerup",stopDrag);canvas.addEventListener("pointercancel",stopDrag);
+  canvas.addEventListener("wheel",event=>{event.preventDefault();zoom=Math.max(0.65,Math.min(1.6,zoom*(event.deltaY>0?0.93:1.07)));},{passive:false});
+  document.getElementById("b3d-reset").addEventListener("click",()=>{yaw=-0.48;pitch=0.18;zoom=1;});
+  const observer=new ResizeObserver(draw);observer.observe(canvas);
+  draw();
 })();

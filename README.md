@@ -27,12 +27,12 @@ The workflow in `.github/workflows/pages.yml` publishes the `public` directory w
 The current page includes simulated helmets, telemetry, routes, and incident controls. Real gas, fall, and signal readings are passed through from the ESP32; battery, oxygen, precise positioning, and actual dispatch are not supplied by the current firmware and remain illustrative or unavailable.
 
 
-## College building floor map
+## College building 3D map
 
-The dashboard shows a three-floor underground building blueprint with one shared stairwell on the left and one physical helmet marker.
+The main map is an interactive 3D college-building model based on the supplied front-facing photo. It shows three above-ground floors, a single stairwell at the same front-left corner on every level, and one helmet marker. Drag the model to rotate it and scroll to zoom. Its proportions are a visual demo approximation, not an architectural survey.
 
 ### Direct connection without the anchor
 
 The helmet can send ESP-NOW packets directly to the base station. In `helmet_node/helmet_node.ino`, `baseStationMac` must match the MAC printed by the base station at startup. `WIFI_CHANNEL` must also match the channel the base station is using. Flash the updated helmet sketch, and leave the base station connected to Wi-Fi so it can forward readings to Supabase. The base station code labels direct packets `BASE_STATION`.
 
-This direct link provides sensor telemetry, but it does not determine whether the helmet is on B1, B2, or B3. The current MPU-6500 sketch has no reliable floor or altitude measurement. To show live floor changes, add a barometric pressure sensor such as a BMP280/BME280 to the helmet and calibrate it at each floor, or repair/install an ESP32 receiver on every floor and use the anchor mode. RSSI from one stationary base station is not a dependable floor detector.
+This direct link provides sensor telemetry, but it does not determine which building floor the helmet is on. The current MPU-6500 sketch has no reliable floor or altitude measurement. To show live floor changes, add a barometric pressure sensor such as a BMP280/BME280 to the helmet and calibrate it at each floor, or repair/install an ESP32 receiver on every floor and use the anchor mode. RSSI from one stationary base station is not a dependable floor detector.
