@@ -3,9 +3,9 @@
   if (!mount) return;
 
   const floors = [
-    { id: "B1", name: "Basement 1", use: "Entry - helmet check-in", rooms: ["Helmet check-in", "Project demo lab", "Stair landing"] },
-    { id: "B2", name: "Basement 2", use: "Sensor - integration labs", rooms: ["Sensor test lab", "Helmet integration", "Stair landing"] },
-    { id: "B3", name: "Basement 3", use: "Monitoring - rescue zone", rooms: ["Control room", "Rescue drill zone", "Equipment store"] },
+    { id: "B1", name: "Basement 1", use: "Entrance and helmet check-in", rooms: ["Entry lobby", "Helmet project lab", "Service room"] },
+    { id: "B2", name: "Basement 2", use: "Sensor and integration labs", rooms: ["Sensor test lab", "Helmet integration lab", "Electrical room"] },
+    { id: "B3", name: "Basement 3", use: "Monitoring and rescue area", rooms: ["Control room", "Rescue practice lab", "Equipment room"] },
   ];
 
   const anchorFloor = {
@@ -15,7 +15,7 @@
     ANCHOR_B3: "B3",
   };
 
-  const escapeHtml = (value) => String(value - "").replace(/[&<>"']/g, (ch) => ({
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[ch]);
 
@@ -24,9 +24,9 @@
       <div>
     <div class="cb-map-kicker">COLLEGE BUILDING - 3 UNDERGROUND FLOORS</div>
         <h2>Helmet floor tracker</h2>
-        <p>All three floor plans share one stairwell on the left. Markers follow the floor anchor heard most clearly.</p>
+        <p>Blueprint view - all three floors share the same left-side stairwell. One helmet is shown.</p>
       </div>
-      <div class="cb-live-badge" id="cb-live-status">DEMO PREVIEW</div>
+      <div class="cb-live-badge" id="cb-live-status">DEMO - 1 HELMET</div>
     </div>
     <div class="cb-floor-stack">
       ${floors.map((floor) => `
@@ -41,7 +41,7 @@
               <span class="cb-floor-code">${floor.id} - UNDERGROUND</span>
               <strong>${floor.name}</strong>
               <small>${floor.use}</small>
-              <span class="cb-anchor-label" id="cb-anchor-${floor.id}">Waiting for ${floor.id} anchor</span>
+              <span class="cb-anchor-label" id="cb-anchor-${floor.id}">Floor plan - ${floor.id}</span>
             </div>
             <div class="cb-floor-plan">
               <div class="cb-room">${floor.rooms[0]}</div>
@@ -54,7 +54,7 @@
         </section>`).join("")}
     </div>
     <div class="cb-map-foot">
-      <span id="cb-floor-note">Demo markers move between floors. Live floor changes need one ESP-NOW anchor on each floor.</span>
+      <span id="cb-floor-note">Demo preview shows one helmet. Direct base-station telemetry cannot identify its floor without a floor sensor or floor anchors.</span>
       <span class="cb-unlocated" id="cb-unlocated" hidden></span>
     </div>`;
 
@@ -76,7 +76,11 @@
     const assigned = Object.fromEntries(floors.map((floor) => [floor.id, []]));
     const unknown = [];
 
-    for (const [id, node] of Object.entries(state.nodes)) {
+    // This project currently has one physical helmet. Ignore the extra simulated
+    // dashboard nodes so the building blueprint always shows only H-01.
+    const node = state.nodes["H-01"] || Object.values(state.nodes)[0];
+    const id = "H-01";
+    if (node) {
       const floor = floorFor(node, source);
       if (floor) assigned[floor].push({ id, node });
       else if ((source === "hardware" || source === "stale") && node.lastSeen) unknown.push(id);
@@ -93,7 +97,7 @@
       if (!occupants.length) {
         const empty = document.createElement("span");
         empty.className = "cb-empty";
-        empty.textContent = source === "hardware" ? `No recent ${floor.id} reading` : source === "stale" ? `No last-known ${floor.id} marker` : "No helmet marker";
+        empty.textContent = source === "hardware" ? "No floor reading from direct link" : source === "stale" ? "Floor not in last-known data" : "No helmet assigned to this floor";
         bay.append(empty);
         anchorLabel.textContent = source === "hardware" ? `No recent ${floor.id} anchor` : `Demo floor · ${floor.id}`;
         continue;
@@ -112,7 +116,8 @@
         if (node.status === "danger") marker.classList.add("danger");
         const markerStatus = source === "hardware" ? "LIVE" : source === "stale" ? "LAST KNOWN" : "DEMO";
         marker.setAttribute("aria-label", `${id}, ${markerStatus}, ${floor}, ${node.zone || "building area"}`);
-        marker.innerHTML = `<span class="cb-marker-dot"></span><strong>${escapeHtml(id)}</strong><small>${markerStatus} - ${escapeHtml(node.anchor || floor)}</small>`;
+        const markerDetail = source === "demo" ? floor : (node.anchor || floor);
+        marker.innerHTML = `<span class="cb-marker-dot"></span><strong>${escapeHtml(id)}</strong><small>${markerStatus} - ${escapeHtml(markerDetail)}</small>`;
         marker.addEventListener("click", () => window.__MINE_BRIDGE?.selectNode?.(id));
         bay.append(marker);
         if (node.anchor) anchors.add(node.anchor);
@@ -123,14 +128,14 @@
     const badge = document.getElementById("cb-live-status");
     badge.classList.toggle("live", source === "hardware" && liveMarkers > 0);
     badge.classList.toggle("stale", source === "stale");
-    badge.textContent = source === "hardware" ? (liveMarkers ? `LIVE · ${liveMarkers} HELMET${liveMarkers === 1 ? "" : "S"}` : "LIVE · FLOOR UNKNOWN") : source === "stale" ? "STALE · LAST KNOWN" : "DEMO PREVIEW";
+    badge.textContent = source === "hardware" ? (liveMarkers ? `LIVE · ${liveMarkers} HELMET${liveMarkers === 1 ? "" : "S"}` : "LIVE · FLOOR UNKNOWN") : source === "stale" ? "STALE · LAST KNOWN" : "DEMO - 1 HELMET";
     document.getElementById("cb-floor-note").textContent = source === "hardware"
-      ? "Floor is an anchor-level estimate, not room-level GPS. Install and label one anchor on each floor for live stair transitions."
+      ? "Direct base-station link is live. Without floor anchors or an elevation sensor, the helmet floor cannot be determined."
       : source === "stale" ? "Showing last known floor from telemetry. The marker is not current until a fresh helmet packet arrives."
-        : "Demo markers move between floors. Live floor changes need one ESP-NOW anchor on each floor.";
+        : "Demo preview shows one helmet. Direct base-station telemetry cannot identify its floor without a floor sensor or floor anchors.";
     const unknownLabel = document.getElementById("cb-unlocated");
     unknownLabel.hidden = unknown.length === 0;
-    unknownLabel.textContent = unknown.length ? `Floor unknown: ${unknown.join(", ")}` : "";
+    unknownLabel.textContent = unknown.length ? `H-01 is connected to the base station, but its floor is unknown without a floor sensor or floor anchors.` : "";
   }
 
   render();

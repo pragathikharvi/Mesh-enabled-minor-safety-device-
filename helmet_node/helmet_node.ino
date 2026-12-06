@@ -6,7 +6,7 @@
  *   - 10-second upright false-alarm cancellation state machine
  *   - Single MQ-2 CH4 & CO ppm mapping
  *   - Local piezo buzzer & red LED alerts
- *   - ESP-NOW broadcast telemetry every 1.5 seconds to floor anchors
+ *   - ESP-NOW unicast telemetry every 1.5 seconds directly to BASE_STATION
  */
 
 #include <WiFi.h>
@@ -15,10 +15,10 @@
 #include <Wire.h>
 
 // ---------------------------------------------------------------------------
-// CONFIGURATION - Keep the channel aligned with the floor anchors
-// ---------------------------------------------------------------------------
-// Broadcast lets every floor anchor hear the helmet; each relay stamps its own ID.
-uint8_t anchorMac[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+// CONFIGURATION - Set these to the BASE_STATION MAC and ESP-NOW channel.
+// The MAC below matches the base station address already used by anchor_node.ino.
+// Verify it against the BASE_STATION MAC printed in its Serial Monitor.
+uint8_t baseStationMac[] = {0xB4, 0xA6, 0x4A, 0x72, 0x20, 0xB8};
 const uint8_t WIFI_CHANNEL = 1; // Must match BASE_STATION's Wi-Fi router channel
 
 // ---------------------------------------------------------------------------
@@ -114,12 +114,12 @@ void initEspNow() {
   esp_now_register_send_cb(OnDataSent);
 
   esp_now_peer_info_t peerInfo = {};
-  memcpy(peerInfo.peer_addr, anchorMac, 6);
+  memcpy(peerInfo.peer_addr, baseStationMac, 6);
   peerInfo.channel = WIFI_CHANNEL;
   peerInfo.encrypt = false;
 
   if (esp_now_add_peer(&peerInfo) != ESP_OK) {
-    Serial.println("[ERROR] Failed to add broadcast peer!");
+    Serial.println("[ERROR] Failed to add BASE_STATION peer!");
     while (1) delay(1000);
   }
 }
@@ -140,9 +140,9 @@ void setup() {
   Serial.println("[OK] HELMET_01 IMU, MQ-2 & ESP-NOW Ready");
   Serial.print("My MAC      : ");
   Serial.println(WiFi.macAddress());
-  Serial.printf("Broadcast MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
-                anchorMac[0], anchorMac[1], anchorMac[2],
-                anchorMac[3], anchorMac[4], anchorMac[5]);
+  Serial.printf("Base station MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
+                baseStationMac[0], baseStationMac[1], baseStationMac[2],
+                baseStationMac[3], baseStationMac[4], baseStationMac[5]);
   Serial.print("Wi-Fi Chan  : ");
   Serial.println(WIFI_CHANNEL);
   Serial.println("==========================================");
@@ -235,7 +235,7 @@ void loop() {
     pkt.fall_detected = fall_detected ? 1 : 0;
     strlcpy(pkt.alert_type, alertType, sizeof(pkt.alert_type));
 
-    esp_err_t res = esp_now_send(anchorMac, (uint8_t*)&pkt, sizeof(pkt));
+    esp_err_t res = esp_now_send(baseStationMac, (uint8_t*)&pkt, sizeof(pkt));
 
     if (imuOk) {
       Serial.printf("Accel(%.2f, %.2f, %.2f | %.2f) | MQ2:%d -> ch4:%d co:%d fall:%d alert:%s | TX:%s ACK:%s\n",

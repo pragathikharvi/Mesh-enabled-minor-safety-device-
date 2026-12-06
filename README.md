@@ -29,11 +29,10 @@ The current page includes simulated helmets, telemetry, routes, and incident con
 
 ## College building floor map
 
-The dashboard shows three underground floor plans with a stairwell aligned on the left of every floor. Demo mode moves sample helmets through the floors. Real floor tracking requires one ESP32 floor anchor on each level, all configured on the same ESP-NOW channel and pointing to the same base station.
+The dashboard shows a three-floor underground building blueprint with one shared stairwell on the left and one physical helmet marker.
 
-1. Flash `anchor_node/anchor_node.ino` to one anchor board per floor. Set `ANCHOR_ID` to `ANCHOR_B1`, `ANCHOR_B2`, or `ANCHOR_B3` for its installed level.
-2. Keep the base station MAC and ESP-NOW channel consistent in each anchor sketch.
-3. Flash the updated `helmet_node/helmet_node.ino`. It broadcasts telemetry so all nearby floor anchors can receive the same packet.
-4. The backend compares each floor anchor's RSSI reports from the same recent packet burst and displays the strongest anchor's floor.
+### Direct connection without the anchor
 
-Floor detection is an RSSI-based estimate. It shows the nearest floor anchor, not a precise room location; radio conditions can cause the indicated floor to fluctuate. The existing single `ANCHOR_01` is treated as B1 for compatibility.
+The helmet can send ESP-NOW packets directly to the base station. In `helmet_node/helmet_node.ino`, `baseStationMac` must match the MAC printed by the base station at startup. `WIFI_CHANNEL` must also match the channel the base station is using. Flash the updated helmet sketch, and leave the base station connected to Wi-Fi so it can forward readings to Supabase. The base station code labels direct packets `BASE_STATION`.
+
+This direct link provides sensor telemetry, but it does not determine whether the helmet is on B1, B2, or B3. The current MPU-6500 sketch has no reliable floor or altitude measurement. To show live floor changes, add a barometric pressure sensor such as a BMP280/BME280 to the helmet and calibrate it at each floor, or repair/install an ESP32 receiver on every floor and use the anchor mode. RSSI from one stationary base station is not a dependable floor detector.
