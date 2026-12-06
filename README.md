@@ -25,3 +25,15 @@ The workflow in `.github/workflows/pages.yml` publishes the `public` directory w
 ## Prototype status
 
 The current page includes simulated helmets, telemetry, routes, and incident controls. Real gas, fall, and signal readings are passed through from the ESP32; battery, oxygen, precise positioning, and actual dispatch are not supplied by the current firmware and remain illustrative or unavailable.
+
+
+## College building floor map
+
+The dashboard shows three underground floor plans with a stairwell aligned on the left of every floor. Demo mode moves sample helmets through the floors. Real floor tracking requires one ESP32 floor anchor on each level, all configured on the same ESP-NOW channel and pointing to the same base station.
+
+1. Flash `anchor_node/anchor_node.ino` to one anchor board per floor. Set `ANCHOR_ID` to `ANCHOR_B1`, `ANCHOR_B2`, or `ANCHOR_B3` for its installed level.
+2. Keep the base station MAC and ESP-NOW channel consistent in each anchor sketch.
+3. Flash the updated `helmet_node/helmet_node.ino`. It broadcasts telemetry so all nearby floor anchors can receive the same packet.
+4. The backend compares each floor anchor's RSSI reports from the same recent packet burst and displays the strongest anchor's floor.
+
+Floor detection is an RSSI-based estimate. It shows the nearest floor anchor, not a precise room location; radio conditions can cause the indicated floor to fluctuate. The existing single `ANCHOR_01` is treated as B1 for compatibility.

@@ -30,22 +30,43 @@ Deno.serve(async (req) => {
       return json({ error: "Could not read telemetry" }, 502);
     }
     const rows = await response.json();
-    const latest: Record<string, unknown> = {};
+    const byMiner: Record<string, Array<Record<string, unknown>>> = {};
+    const nodeIdFor = (id: string) => id === "HELMET_01" ? "H-01" : id === "HELMET_02" ? "H-02" : id === "HELMET_03" ? "H-03" : id;
+    const floorForAnchor: Record<string, string> = {
+      ANCHOR_01: "B1",
+      ANCHOR_B1: "B1",
+      ANCHOR_B2: "B2",
+      ANCHOR_B3: "B3",
+    };
     for (const row of rows) {
-      const id = String(row.miner_id || "");
-      const nodeId = id === "HELMET_01" ? "H-01" : id === "HELMET_02" ? "H-02" : id === "HELMET_03" ? "H-03" : id;
-      if (!latest[nodeId]) {
-        latest[nodeId] = {
-          packet_id: row.id,
-          received_at: row.received_at,
-          ch4: row.ch4_ppm,
-          co: row.co_ppm,
-          rssi: row.rssi,
-          fall: row.fall_detected,
-          alert: row.alert_type !== "NONE",
-          last_anchor: row.anchor_id,
-        };
-      }
+      const nodeId = nodeIdFor(String(row.miner_id || ""));
+      (byMiner[nodeId] ||= []).push(row);
+    }
+
+    const latest: Record<string, unknown> = {};
+    for (const [nodeId, samples] of Object.entries(byMiner)) {
+      const newestMs = Math.max(...samples.map((row) => Date.parse(String(row.received_at)) || 0));
+      // Each floor anchor forwards the same helmet packet. Use the strongest
+      // RSSI from the newest burst to estimate which floor is nearest.
+      const burst = samples.filter((row) => newestMs - (Date.parse(String(row.received_at)) || 0) <= 1200);
+      const floorSamples = burst.filter((row) => floorForAnchor[String(row.anchor_id || "").toUpperCase()]);
+      const candidates = floorSamples.length ? floorSamples : burst;
+      candidates.sort((a, b) => Number(b.rssi ?? -120) - Number(a.rssi ?? -120));
+      const row = candidates[0] || samples[0];
+      const anchor = String(row.anchor_id || "");
+      const floor = floorForAnchor[anchor.toUpperCase()] || null;
+      latest[nodeId] = {
+        packet_id: row.id,
+        received_at: row.received_at,
+        ch4: row.ch4_ppm,
+        co: row.co_ppm,
+        rssi: row.rssi,
+        fall: row.fall_detected,
+        alert: row.alert_type !== "NONE",
+        last_anchor: anchor,
+        floor,
+        floor_label: floor ? `College building · Basement ${floor.slice(1)}` : null,
+      };
     }
     return json({ latest, latest_event: null });
   }

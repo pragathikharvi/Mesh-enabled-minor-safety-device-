@@ -41,8 +41,10 @@ typedef struct __attribute__((packed)) {
 } TelemetryPacket;
 
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-TelemetryPacket rxBuf = {};
-volatile bool hasNewTelemetry = false;
+const uint8_t RX_QUEUE_SIZE = 16;
+TelemetryPacket rxQueue[RX_QUEUE_SIZE] = {};
+volatile uint8_t rxHead = 0;
+volatile uint8_t rxTail = 0;
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
 void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
@@ -54,14 +56,16 @@ void OnDataRecv(const uint8_t *mac_addr, const uint8_t *incomingData, int len) {
   if (len != sizeof(TelemetryPacket)) return;
 
   portENTER_CRITICAL_ISR(&mux);
-  memcpy(&rxBuf, incomingData, sizeof(TelemetryPacket));
-  // 2-board test support: if HELMET_01 sent directly (no ANCHOR_01 relay),
-  // fill anchor_id and live RSSI from this radio frame.
-  if (strlen(rxBuf.anchor_id) == 0) {
-    strlcpy(rxBuf.anchor_id, "ANCHOR_01", sizeof(rxBuf.anchor_id));
-    rxBuf.rssi = rxRssi;
+  uint8_t nextHead = (rxHead + 1) % RX_QUEUE_SIZE;
+  if (nextHead == rxTail) rxTail = (rxTail + 1) % RX_QUEUE_SIZE; // Drop oldest if congested.
+  TelemetryPacket* packet = &rxQueue[rxHead];
+  memcpy(packet, incomingData, sizeof(TelemetryPacket));
+  // Direct helmet broadcasts are recorded separately and never treated as a floor anchor.
+  if (strlen(packet->anchor_id) == 0) {
+    strlcpy(packet->anchor_id, "BASE_STATION", sizeof(packet->anchor_id));
+    packet->rssi = rxRssi;
   }
-  hasNewTelemetry = true;
+  rxHead = nextHead;
   portEXIT_CRITICAL_ISR(&mux);
 }
 
@@ -113,12 +117,17 @@ void setup() {
 }
 
 void loop() {
-  if (hasNewTelemetry) {
-    TelemetryPacket pkt = {};
-    portENTER_CRITICAL(&mux);
-    memcpy(&pkt, &rxBuf, sizeof(TelemetryPacket));
-    hasNewTelemetry = false;
-    portEXIT_CRITICAL(&mux);
+  TelemetryPacket pkt = {};
+  bool havePacket = false;
+  portENTER_CRITICAL(&mux);
+  if (rxTail != rxHead) {
+    memcpy(&pkt, &rxQueue[rxTail], sizeof(TelemetryPacket));
+    rxTail = (rxTail + 1) % RX_QUEUE_SIZE;
+    havePacket = true;
+  }
+  portEXIT_CRITICAL(&mux);
+
+  if (havePacket) {
 
     String jsonPayload = "{";
     jsonPayload += "\"miner_id\":\"" + String(pkt.miner_id) + "\",";

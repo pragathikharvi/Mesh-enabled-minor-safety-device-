@@ -1,0 +1,103 @@
+/* Three-level college building schematic with the stair core aligned left. */
+#fullMapHolder .ms3d-root {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#fullMapHolder .ms3d-stage {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  background: transparent !important;
+}
+#fullMapHolder #ms3d-canvas,
+#fullMapHolder .ms3d-stage-grain,
+#fullMapHolder .collapse-overlay,
+#fullMapHolder .ms3d-headline,
+#fullMapHolder .ms3d-chip,
+#fullMapHolder .ms3d-pins,
+#fullMapHolder #ms-evac-routes,
+#fullMapHolder #ms3d-workers,
+#fullMapHolder #ms-drill-map-beacon,
+#fullMapHolder .ms3d-side-label,
+#fullMapHolder .ms3d-controls-menu,
+#fullMapHolder .ms3d-status,
+#fullMapHolder .ms3d-ribbon,
+#fullMapHolder .layer-switcher { display: none !important; }
+
+.college-building-map {
+  --cb-bg: #091a27;
+  --cb-panel: #102638;
+  --cb-line: #315266;
+  --cb-mint: #69f3cf;
+  color: #e8f6ff;
+  min-height: 590px;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #315766;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 55% 0%, #1b4052 0%, #0c2232 55%, var(--cb-bg) 100%);
+  box-shadow: inset 0 1px 0 #9edbea12, 0 18px 38px #020a1280;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  user-select: text;
+}
+.cb-map-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.cb-map-kicker { color: #83ded0; font-size: 10px; font-weight: 850; letter-spacing: 1.7px; }
+.cb-map-head h2 { margin: 4px 0 3px; color: #f1fbff; font-size: clamp(17px, 2vw, 23px); letter-spacing: -.3px; }
+.cb-map-head p { margin: 0; color: #a5bfce; font-size: 11px; line-height: 1.45; }
+.cb-live-badge { flex: 0 0 auto; padding: 7px 10px; border-radius: 999px; border: 1px solid #665638; background: #382f1e; color: #ffd582; font-size: 9px; font-weight: 850; letter-spacing: .7px; }
+.cb-live-badge.live { border-color: #2f8d72; background: #103b34; color: #89f5cd; }
+.cb-live-badge.stale { border-color: #916438; background: #392e1e; color: #ffca78; }
+.cb-floor-stack { display: grid; grid-template-rows: repeat(3, minmax(145px, 1fr)); gap: 9px; flex: 1; }
+.cb-floor-row { min-width: 0; display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 9px; position: relative; }
+.cb-stair-cell { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid #3a6473; border-radius: 12px; background: linear-gradient(160deg, #133746, #0b202d); color: #a9cbd5; text-align: center; }
+.cb-stair-cell::after { content: ''; position: absolute; z-index: 3; left: 50%; bottom: -11px; height: 11px; border-left: 2px dashed #61dfc099; }
+.cb-floor-row:last-child .cb-stair-cell::after { display: none; }
+.cb-stair-tag { color: #8be9d3; font-size: 8px; font-weight: 900; letter-spacing: 1px; }
+.cb-stair-cell svg { width: min(76px, 80%); height: 42px; overflow: visible; }
+.cb-stair-cell path { fill: none; stroke: #73e5cb; stroke-width: 3; stroke-linecap: square; stroke-linejoin: miter; }
+.cb-stair-cell small { color: #95b5c4; font-size: 8px; font-weight: 800; letter-spacing: .8px; }
+.cb-floor-card { min-width: 0; display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 10px; padding: 10px; border: 1px solid #304e61; border-radius: 12px; background: linear-gradient(112deg, #10283a, #0c1f2d); transition: border-color .18s, box-shadow .18s, background .18s; }
+.cb-floor-row.is-live .cb-floor-card { border-color: #3cb596; box-shadow: 0 0 0 1px #45d3ad20, 0 0 22px #36d4a718; background: linear-gradient(112deg, #11392f, #0d2530); }
+.cb-floor-info { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; border-right: 1px solid #29485a; padding-right: 9px; }
+.cb-floor-code { color: #77e8d0; font-size: 10px; font-weight: 950; letter-spacing: 1.4px; }
+.cb-floor-info strong { font-size: 14px; line-height: 1.2; }
+.cb-floor-info small { color: #91adbc; font-size: 9px; line-height: 1.35; }
+.cb-anchor-label { margin-top: 5px; color: #7d9dae; font-size: 8px; letter-spacing: .3px; }
+.cb-floor-plan { position: relative; min-width: 0; display: grid; grid-template-columns: minmax(75px, .78fr) minmax(105px, 1.15fr) minmax(70px, .68fr); grid-template-rows: minmax(39px, 1fr) 25px; gap: 6px; align-items: stretch; }
+.cb-room { position: relative; z-index: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 5px; border: 1px solid #315165; border-radius: 7px; background: #142f42; color: #aec6d3; font-size: 8px; line-height: 1.25; text-align: center; }
+.cb-room.lab { border-color: #4a756c; background: linear-gradient(145deg, #17463f, #12323a); color: #c3f5e7; font-weight: 800; }
+.cb-room.corridor { grid-column: 1 / -1; border-color: #304c5b; background: repeating-linear-gradient(90deg, #102638, #102638 24px, #142d3d 24px, #142d3d 26px); color: #82a4b4; font-size: 7px; font-weight: 850; letter-spacing: 1px; }
+.cb-marker-bay { position: absolute; z-index: 4; inset: 0 0 31px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 5px; pointer-events: none; }
+.cb-empty { color: #638194; font-size: 8px; pointer-events: none; }
+.cb-worker-marker { pointer-events: auto; display: inline-flex; align-items: center; gap: 5px; min-height: 25px; padding: 4px 7px; border: 1px solid #b49351; border-radius: 999px; background: #45371eec; color: #ffe3a6; box-shadow: 0 3px 10px #020a12aa; font: inherit; cursor: pointer; }
+.cb-worker-marker.live { border-color: #60d6b5; background: #123e37f2; color: #c1ffea; }
+.cb-worker-marker.danger { border-color: #ed6678; background: #512735f2; color: #ffe4e7; }
+.cb-worker-marker:hover, .cb-worker-marker:focus-visible { outline: 2px solid #f7e58b; outline-offset: 2px; }
+.cb-marker-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: #ffd26e; box-shadow: 0 0 0 3px #ffd26e30; }
+.cb-worker-marker.live .cb-marker-dot { background: #6ff0c6; box-shadow: 0 0 0 3px #6ff0c638; }
+.cb-worker-marker.danger .cb-marker-dot { background: #ff6278; box-shadow: 0 0 0 3px #ff627844; }
+.cb-worker-marker strong { font-size: 9px; }
+.cb-worker-marker small { color: inherit; opacity: .8; font-size: 7px; font-weight: 850; letter-spacing: .3px; }
+.cb-map-foot { display: flex; justify-content: space-between; gap: 10px; color: #88a7b7; font-size: 9px; line-height: 1.4; }
+.cb-map-foot strong { color: #a9daca; }
+.cb-unlocated { color: #ffc978; }
+@media (max-width: 700px) {
+  .college-building-map { min-height: 0; padding: 10px; }
+  .cb-map-head { flex-direction: column; }
+  .cb-floor-stack { grid-template-rows: none; }
+  .cb-floor-row { grid-template-columns: 72px minmax(0, 1fr); gap: 6px; min-height: 145px; }
+  .cb-floor-card { grid-template-columns: 86px minmax(0, 1fr); gap: 6px; padding: 7px; }
+  .cb-floor-plan { grid-template-columns: minmax(50px, .75fr) minmax(66px, 1.1fr) minmax(48px, .65fr); gap: 4px; }
+  .cb-floor-info strong { font-size: 11px; }
+  .cb-floor-info small { font-size: 8px; }
+  .cb-room { font-size: 7px; padding: 3px; }
+  .cb-worker-marker { padding: 3px 5px; gap: 4px; }
+  .cb-worker-marker strong { font-size: 8px; }
+  .cb-worker-marker small { display: none; }
+  .cb-map-foot { flex-direction: column; }
+}
+
+.cb-worker-marker.stale { border-color: #a77b49; background: #3b3024ed; color: #f5d29e; }
+.cb-worker-marker.stale .cb-marker-dot { background: #e9ae5d; box-shadow: 0 0 0 3px #e9ae5d38; }

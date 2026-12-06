@@ -6,7 +6,7 @@
  *   - 10-second upright false-alarm cancellation state machine
  *   - Single MQ-2 CH4 & CO ppm mapping
  *   - Local piezo buzzer & red LED alerts
- *   - ESP-NOW telemetry transmission every 1.5 seconds to ANCHOR_01
+ *   - ESP-NOW broadcast telemetry every 1.5 seconds to floor anchors
  */
 
 #include <WiFi.h>
@@ -15,9 +15,10 @@
 #include <Wire.h>
 
 // ---------------------------------------------------------------------------
-// CONFIGURATION - Update ANCHOR_01 MAC address and Wi-Fi channel
+// CONFIGURATION - Keep the channel aligned with the floor anchors
 // ---------------------------------------------------------------------------
-uint8_t anchorMac[] = {0xB4, 0xA6, 0x4A, 0x72, 0x20, 0xB8}; // BASE_STATION MAC (2-board mode)
+// Broadcast lets every floor anchor hear the helmet; each relay stamps its own ID.
+uint8_t anchorMac[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 const uint8_t WIFI_CHANNEL = 1; // Must match BASE_STATION's Wi-Fi router channel
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ void initEspNow() {
   peerInfo.encrypt = false;
 
   if (esp_now_add_peer(&peerInfo) != ESP_OK) {
-    Serial.println("[ERROR] Failed to add ANCHOR_01 peer!");
+    Serial.println("[ERROR] Failed to add broadcast peer!");
     while (1) delay(1000);
   }
 }
@@ -139,7 +140,7 @@ void setup() {
   Serial.println("[OK] HELMET_01 IMU, MQ-2 & ESP-NOW Ready");
   Serial.print("My MAC      : ");
   Serial.println(WiFi.macAddress());
-  Serial.printf("Target MAC  : %02X:%02X:%02X:%02X:%02X:%02X\n",
+  Serial.printf("Broadcast MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
                 anchorMac[0], anchorMac[1], anchorMac[2],
                 anchorMac[3], anchorMac[4], anchorMac[5]);
   Serial.print("Wi-Fi Chan  : ");

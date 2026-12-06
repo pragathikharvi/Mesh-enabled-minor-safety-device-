@@ -1,8 +1,9 @@
 /*
- * ANCHOR_01 - Fixed Tunnel Relay ESP32 (ESP-NOW Receiver + RSSI + Relay)
+ * Floor anchor relay ESP32 (ESP-NOW Receiver + RSSI + Relay)
  *
  * Receives TelemetryPacket from HELMET_01, measures incoming radio RSSI,
- * stamps anchor_id = "ANCHOR_01", and forwards via ESP-NOW to BASE_STATION.
+ * stamps its configured floor anchor ID, and forwards to BASE_STATION.
+ * Flash one copy per level: ANCHOR_B1, ANCHOR_B2, or ANCHOR_B3.
  */
 
 #include <WiFi.h>
@@ -12,7 +13,7 @@
 // ---------------------------------------------------------------------------
 // CONFIGURATION - Update BASE_STATION MAC address and Wi-Fi channel
 // ---------------------------------------------------------------------------
-const char* ANCHOR_ID = "ANCHOR_01";
+const char* ANCHOR_ID = "ANCHOR_B1"; // Set B2/B3 on the other basement floor boards
 uint8_t baseStationMac[] = {0xB4, 0xA6, 0x4A, 0x72, 0x20, 0xB8}; // BASE_STATION MAC
 const uint8_t WIFI_CHANNEL = 1; // Must match BASE_STATION's Wi-Fi router channel
 
@@ -100,7 +101,7 @@ void setup() {
     while (1) delay(1000);
   }
 
-  Serial.print("[OK] ANCHOR_01 Ready | MAC: ");
+  Serial.printf("[OK] %s Ready | MAC: ", ANCHOR_ID);
   Serial.print(WiFi.macAddress());
   Serial.print(" | Channel: ");
   Serial.println(WIFI_CHANNEL);
@@ -114,6 +115,11 @@ void loop() {
     hasRelayPacket = false;
     portEXIT_CRITICAL(&mux);
 
+    // Spread same-burst forwarding attempts so all three floor reports are easier
+    // for the base station to receive on the shared ESP-NOW channel.
+    const unsigned long relayDelayMs = strcmp(ANCHOR_ID, "ANCHOR_B2") == 0 ? 35 :
+                                       strcmp(ANCHOR_ID, "ANCHOR_B3") == 0 ? 60 : 10;
+    delay(relayDelayMs);
     esp_err_t res = esp_now_send(baseStationMac, (uint8_t*)&pkt, sizeof(pkt));
     Serial.printf("RELAY [%s -> %s] | rssi=%d dBm | ch4=%d | co=%d | alert=%s | send=%s | ack=%s\n",
                   pkt.miner_id, pkt.anchor_id, pkt.rssi,
