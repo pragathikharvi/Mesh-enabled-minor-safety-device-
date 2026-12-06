@@ -15,13 +15,15 @@
 #include "device_secrets.h"
 #else
 #define MINESHIELD_DEVICE_TOKEN "CONFIGURE_DEVICE_TOKEN"
+#define MINESHIELD_WIFI_SSID ""
+#define MINESHIELD_WIFI_PASSWORD ""
 #endif
 
 // ---------------------------------------------------------------------------
 // CONFIGURATION - Wi-Fi Router & Backend Endpoint
 // ---------------------------------------------------------------------------
-const char* WIFI_SSID     = ""; // e.g. "MyWiFi" (leave "" for Serial-only test)
-const char* WIFI_PASSWORD = ""; // e.g. "MyPassword"
+const char* WIFI_SSID     = MINESHIELD_WIFI_SSID; // Configure locally in device_secrets.h
+const char* WIFI_PASSWORD = MINESHIELD_WIFI_PASSWORD; // Keep Wi-Fi credentials out of Git
 const char* SERVER_URL    = "https://ixyehpsaeujhpeqnvhed.supabase.co/functions/v1/telemetry"; // Supabase Edge Function
 const uint8_t FALLBACK_CHANNEL = 1; // Used only when WIFI_SSID is empty
 

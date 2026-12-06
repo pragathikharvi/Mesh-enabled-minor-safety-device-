@@ -14,7 +14,7 @@ The database has row level security enabled and no public table policies. Browse
 
 ## ESP32 base station
 
-Copy `base_station/device_secrets.example.h` to `base_station/device_secrets.h`, then replace the placeholder with the `DEVICE_TOKEN` configured in Supabase. Set `WIFI_SSID` and `WIFI_PASSWORD` in `base_station.ino`, and configure the matching ESP-NOW channel on all nodes.
+Edit the local-only `base_station/device_secrets.h` to set `MINESHIELD_WIFI_SSID` and `MINESHIELD_WIFI_PASSWORD`. Its `MINESHIELD_DEVICE_TOKEN` is already generated locally and matches the Supabase `DEVICE_TOKEN` secret. Configure the matching ESP-NOW channel on all nodes.
 
 `device_secrets.h` is ignored by Git. Do not commit it. The base station sends packets to the Supabase Edge Function over HTTPS.
 
