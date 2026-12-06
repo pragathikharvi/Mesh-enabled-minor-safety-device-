@@ -63,6 +63,7 @@ Deno.serve(async (req) => {
         rssi: row.rssi,
         fall: row.fall_detected,
         alert: row.alert_type !== "NONE",
+        alert_type: row.alert_type,
         last_anchor: anchor,
         floor,
         floor_label: floor ? `College building · Basement ${floor.slice(1)}` : null,

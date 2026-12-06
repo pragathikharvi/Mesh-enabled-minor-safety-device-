@@ -15,6 +15,14 @@
       <canvas id="building3d-canvas" role="img" aria-label="Interactive 3D model of a three-floor college building with one helmet marker and a stairwell at the front-left corner.">
         Three-floor college building with a stairwell at the front-left corner.
       </canvas>
+      <button class="b3d-helmet-marker demo" id="b3d-helmet-marker" type="button" aria-label="Open H-01 helmet details">
+        <span class="b3d-helmet-icon">H</span><span class="b3d-helmet-label" id="b3d-helmet-label">H-01</span>
+      </button>
+      <section class="b3d-detail-panel" id="b3d-detail-panel" role="dialog" aria-label="Current helmet details" aria-live="polite" hidden>
+        <header><div><small>HELMET TELEMETRY</small><h3>H-01 current details</h3></div><button type="button" id="b3d-detail-close" aria-label="Close helmet details">×</button></header>
+        <div class="b3d-detail-grid" id="b3d-detail-grid"></div>
+        <p class="b3d-detail-note" id="b3d-detail-note"></p>
+      </section>
       <div class="b3d-help">DRAG TO ROTATE <span>•</span> SCROLL TO ZOOM</div>
       <button class="b3d-reset" id="b3d-reset" type="button">Reset view</button>
     </div>
@@ -24,6 +32,11 @@
     </div>`;
 
   const canvas = document.getElementById("building3d-canvas");
+  const markerElement = document.getElementById("b3d-helmet-marker");
+  const markerLabel = document.getElementById("b3d-helmet-label");
+  const detailPanel = document.getElementById("b3d-detail-panel");
+  const detailGrid = document.getElementById("b3d-detail-grid");
+  const detailNote = document.getElementById("b3d-detail-note");
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
@@ -130,8 +143,48 @@
   let lastY = 0;
   let frame = 0;
   let lastSize = "";
+  let currentFloorIndex = null;
   const markerMap = { ANCHOR_01: 0, ANCHOR_B1: 0, ANCHOR_B2: 1, ANCHOR_B3: 2 };
-  const colorList = faces.map(face => face.color);
+
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[ch]);
+  const formatted = (value, unit = "") => Number.isFinite(Number(value)) && value !== null && value !== ""
+    ? `${Number(value)}${unit}` : "Not available";
+  function openDetails() {
+    const state = window.__MINE_BRIDGE?.getState?.();
+    const node = state?.nodes?.["H-01"] || {};
+    const live = state?.source === "hardware";
+    const stale = state?.source === "stale";
+    const floorName = currentFloorIndex === null ? "Floor unknown" : ["Floor 1 - Ground", "Floor 2", "Floor 3"][currentFloorIndex] + (live ? " (estimated)" : " (demo)");
+    const alertType = node.alertType || (node.fallDetected ? "FALL" : node.status === "danger" ? "Alert active" : state?.source === "demo" ? "Demo - none" : "None reported");
+    const ch4Label = live ? "CH4" : "CH4 demo value";
+    const coLabel = live ? "CO" : "CO demo value";
+    const rows = [
+      ["Helmet", "H-01"],
+      ["Connection", live ? "LIVE" : stale ? "STALE - last packet" : "DEMO"],
+      ["Current floor", floorName],
+      ["Zone", node.zone || "Not available"],
+      [ch4Label, live ? formatted(node.ch4, " ppm") : formatted(node.ch4)],
+      [coLabel, live ? formatted(node.co, " ppm") : formatted(node.co)],
+      ["Fall detected", live ? (node.fallDetected === true ? "Yes" : node.fallDetected === false ? "No" : "Not available") : "Demo data"],
+      ["Alert", alertType],
+      ["Signal strength", formatted(node.rssi, " dBm")],
+      ["Last receiver", node.anchor || "Not available"],
+      ["Last packet time", node.receivedAt || node.lastSeen || "Not available"],
+      ["Packet ID", node.packetId || "Not available"],
+      ["Radio route", live ? (node.anchor === "BASE_STATION" ? "Direct to base station" : `${formatted(node.hop)} hop(s)`) : "Demo route"],
+      ["Battery", live ? formatted(node.battery, "%") : "Not supplied by current firmware"],
+      ["Oxygen", live ? formatted(node.o2, "%") : "Not supplied by current firmware"],
+    ];
+    detailGrid.innerHTML = rows.map(([label, value]) => `<div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`).join("");
+    detailNote.textContent = live
+      ? "Live values are from the most recent packet. Direct connection to one base station does not identify the building floor."
+      : "DEMO values and floor animation are illustrative. Real floor location needs a floor sensor or working floor anchors.";
+    detailPanel.hidden = false;
+  }
+  markerElement.addEventListener("click", openDetails);
+  document.getElementById("b3d-detail-close").addEventListener("click", () => { detailPanel.hidden = true; markerElement.focus(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && !detailPanel.hidden) detailPanel.hidden = true; });
+  setInterval(() => { if (!detailPanel.hidden) openDetails(); }, 1000);
 
   function project(point, width, height, scale) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -224,6 +277,7 @@
     const node = state?.nodes?.["H-01"];
     let floorIndex = null;
     let isDemo = !state || state.source === "demo";
+    const isStale = state?.source === "stale";
     if (isDemo) floorIndex = Math.floor(Date.now()/6500)%3;
     else if (node) {
       const floor = String(node.floor || "").toUpperCase();
@@ -233,20 +287,19 @@
       else floorIndex = markerMap[String(node.anchor || "").toUpperCase()] ?? null;
     }
 
+    currentFloorIndex = floorIndex;
+    const markerPoint = floorIndex === null ? [5.7,0.45,2.45] : [0.3,[0.98,2.76,4.54][floorIndex],2.62];
+    const marker = project(markerPoint,width,height,scale);
+    markerElement.style.left = `${marker.x}px`;
+    markerElement.style.top = `${marker.y}px`;
+    markerElement.classList.toggle("demo", isDemo);
+    markerElement.classList.toggle("live", !isDemo && floorIndex !== null);
+    markerElement.classList.toggle("stale", isStale);
+    markerElement.classList.toggle("unknown", floorIndex === null);
+    markerLabel.textContent = floorIndex === null ? "H-01 - FLOOR UNKNOWN" : `H-01 - ${isDemo ? "DEMO" : isStale ? "LAST KNOWN" : "LIVE"}`;
+    markerElement.setAttribute("aria-label", `Open H-01 details. ${floorIndex === null ? "Floor unknown" : `Floor ${floorIndex+1}`}. ${isDemo ? "Demo data" : isStale ? "Last known data" : "Live data"}.`);
+    markerElement.hidden = false;
     if (floorIndex !== null) {
-      const floorY = [0.98,2.76,4.54][floorIndex];
-      const marker = project([0.3,floorY,2.62],width,height,scale);
-      const pulse = 7 + Math.sin(Date.now()/220)*2;
-      ctx.beginPath(); ctx.arc(marker.x,marker.y,pulse+7,0,Math.PI*2); ctx.fillStyle = "#54f0c62b"; ctx.fill();
-      ctx.beginPath(); ctx.arc(marker.x,marker.y,pulse,0,Math.PI*2); ctx.fillStyle = isDemo ? "#ffcf6e" : "#5ff0c5"; ctx.fill();
-      ctx.lineWidth=2;ctx.strokeStyle="#f4fff9";ctx.stroke();
-      ctx.fillStyle="#061b25";ctx.font="900 9px system-ui,sans-serif";ctx.textAlign="center";ctx.fillText("H",marker.x,marker.y+3);
-      const badgeText = isDemo ? "H-01 - DEMO" : "H-01 - LIVE";
-      ctx.font="800 10px system-ui,sans-serif";
-      const badgeWidth=ctx.measureText(badgeText).width+18;
-      ctx.fillStyle=isDemo?"#443718":"#103c35";ctx.fillRect(marker.x-badgeWidth/2,marker.y-31,badgeWidth,18);
-      ctx.strokeStyle=isDemo?"#f3c86b":"#5fe5bd";ctx.strokeRect(marker.x-badgeWidth/2,marker.y-31,badgeWidth,18);
-      ctx.fillStyle="#f5fff9";ctx.fillText(badgeText,marker.x,marker.y-19);
       document.getElementById("b3d-state").textContent = isDemo ? `DEMO - FLOOR ${floorIndex+1}` : `LIVE - FLOOR ${floorIndex+1}`;
       document.getElementById("b3d-location-note").textContent = isDemo
         ? "Demo marker cycles between floors; actual floor needs a floor sensor or floor anchors."
