@@ -1,6 +1,22 @@
 (() => {
   const mount = document.getElementById("college-building-map");
-  if (!mount) return;
+  const holder = document.getElementById("fullMapHolder");
+  if (!mount || !holder) return;
+
+  const layerSwitcher = document.querySelector(".layer-switcher");
+  const viewButtons = Array.from(document.querySelectorAll("[data-map-view]"));
+  const setMapView = (view) => {
+    const blueprint = view === "blueprint";
+    holder.classList.toggle("is-blueprint", blueprint);
+    if (layerSwitcher) layerSwitcher.hidden = blueprint;
+    for (const button of viewButtons) {
+      const active = button.dataset.mapView === view;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+  };
+  for (const button of viewButtons) button.addEventListener("click", () => setMapView(button.dataset.mapView));
+  setMapView(holder.classList.contains("is-blueprint") ? "blueprint" : "3d");
 
   const floors = [
     { id: "B1", name: "Basement 1", use: "Entrance and helmet check-in", rooms: ["Entry lobby", "Helmet project lab", "Service room"] },
