@@ -25,7 +25,8 @@
 const char* WIFI_SSID     = MINESHIELD_WIFI_SSID; // Configure locally in device_secrets.h
 const char* WIFI_PASSWORD = MINESHIELD_WIFI_PASSWORD; // Keep Wi-Fi credentials out of Git
 const char* SERVER_URL    = "https://ixyehpsaeujhpeqnvhed.supabase.co/functions/v1/telemetry"; // Supabase Edge Function
-const uint8_t FALLBACK_CHANNEL = 1; // Used only when WIFI_SSID is empty
+const uint8_t FALLBACK_CHANNEL = 11; // Used only when WIFI_SSID is empty
+const uint16_t HTTP_TIMEOUT_MS = 3000;
 
 // ---------------------------------------------------------------------------
 // SHARED ESP-NOW PACKET STRUCTURE (61 bytes, packed)
@@ -45,6 +46,27 @@ const uint8_t RX_QUEUE_SIZE = 16;
 TelemetryPacket rxQueue[RX_QUEUE_SIZE] = {};
 volatile uint8_t rxHead = 0;
 volatile uint8_t rxTail = 0;
+WiFiClientSecure secureClient;
+HTTPClient telemetryHttp;
+bool telemetryHttpReady = false;
+
+bool beginTelemetryHttp() {
+  if (WiFi.status() != WL_CONNECTED || strlen(SERVER_URL) == 0) return false;
+  telemetryHttp.setReuse(true);
+  telemetryHttp.setConnectTimeout(HTTP_TIMEOUT_MS);
+  telemetryHttp.setTimeout(HTTP_TIMEOUT_MS);
+  bool begun;
+  if (strncmp(SERVER_URL, "https://", 8) == 0) {
+    secureClient.setInsecure();
+    begun = telemetryHttp.begin(secureClient, SERVER_URL);
+  } else {
+    begun = telemetryHttp.begin(SERVER_URL);
+  }
+  if (!begun) return false;
+  telemetryHttp.addHeader("Content-Type", "application/json");
+  telemetryHttp.addHeader("x-device-token", MINESHIELD_DEVICE_TOKEN);
+  return true;
+}
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
 void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
@@ -60,8 +82,9 @@ void OnDataRecv(const uint8_t *mac_addr, const uint8_t *incomingData, int len) {
   if (nextHead == rxTail) rxTail = (rxTail + 1) % RX_QUEUE_SIZE; // Drop oldest if congested.
   TelemetryPacket* packet = &rxQueue[rxHead];
   memcpy(packet, incomingData, sizeof(TelemetryPacket));
-  // Direct helmet broadcasts are recorded separately and never treated as a floor anchor.
-  if (strlen(packet->anchor_id) == 0) {
+  // For direct helmet packets, use the RSSI measured by this receiver.
+  // Support both the current empty marker and older firmware's DIRECT_BASE label.
+  if (strlen(packet->anchor_id) == 0 || strcmp(packet->anchor_id, "DIRECT_BASE") == 0) {
     strlcpy(packet->anchor_id, "BASE_STATION", sizeof(packet->anchor_id));
     packet->rssi = rxRssi;
   }
@@ -89,11 +112,14 @@ void setup() {
 
     if (WiFi.status() == WL_CONNECTED) {
       WiFi.setSleep(false); // Prevent modem sleep from dropping ESP-NOW frames
+      WiFi.setAutoReconnect(true);
       Serial.print("[OK] Wi-Fi Connected! IP: ");
       Serial.println(WiFi.localIP());
       Serial.print("[IMPORTANT] Set WIFI_CHANNEL = ");
       Serial.print(WiFi.channel());
       Serial.println(" in helmet_node.ino and anchor_node.ino!");
+      telemetryHttpReady = beginTelemetryHttp();
+      Serial.printf("[INFO] Telemetry HTTP client %s\n", telemetryHttpReady ? "ready" : "will retry");
     } else {
       Serial.println("[WARN] Wi-Fi connection timed out; running on fallback channel.");
       esp_wifi_set_channel(FALLBACK_CHANNEL, WIFI_SECOND_CHAN_NONE);
@@ -142,28 +168,19 @@ void loop() {
     Serial.println(jsonPayload);
 
     if (strlen(SERVER_URL) > 0 && WiFi.status() == WL_CONNECTED) {
-      HTTPClient http;
-      bool begun = false;
-      if (strncmp(SERVER_URL, "https://", 8) == 0) {
-        WiFiClientSecure secureClient;
-        secureClient.setInsecure();
-        begun = http.begin(secureClient, SERVER_URL);
-        if (begun) {
-          http.addHeader("Content-Type", "application/json");
-          http.addHeader("x-device-token", MINESHIELD_DEVICE_TOKEN);
-          int httpCode = http.POST(jsonPayload);
-          Serial.printf("HTTPS POST -> code=%d\n", httpCode);
+      if (!telemetryHttpReady) telemetryHttpReady = beginTelemetryHttp();
+      if (telemetryHttpReady) {
+        const unsigned long postStarted = millis();
+        int httpCode = telemetryHttp.POST(jsonPayload);
+        String responseBody = telemetryHttp.getString();
+        Serial.printf("HTTPS POST -> code=%d time=%lums body=%s\n",
+                      httpCode, millis() - postStarted, responseBody.c_str());
+        if (httpCode <= 0) {
+          telemetryHttp.end();
+          telemetryHttpReady = false;
         }
-        http.end();
       } else {
-        begun = http.begin(SERVER_URL);
-        if (begun) {
-          http.addHeader("Content-Type", "application/json");
-          http.addHeader("x-device-token", MINESHIELD_DEVICE_TOKEN);
-          int httpCode = http.POST(jsonPayload);
-          Serial.printf("HTTP POST -> code=%d\n", httpCode);
-        }
-        http.end();
+        Serial.println("[WARN] Telemetry HTTP client unavailable; will retry on next packet");
       }
     }
   }

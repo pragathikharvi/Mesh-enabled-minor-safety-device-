@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
   const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
 
   if (req.method === "GET") {
-    const response = await fetch(`${rest}?select=*&order=received_at.desc&limit=300`, { headers });
+    const response = await fetch(`${rest}?select=*&order=received_at.desc&limit=60`, { headers });
     if (!response.ok) {
       const detail = await response.text();
       console.error("Telemetry database read failed:", response.status, detail);

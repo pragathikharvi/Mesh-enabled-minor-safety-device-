@@ -57,7 +57,7 @@ unsigned long lastTelemetryMs = 0;
 
 const unsigned long GRACE_PERIOD_MS       = 10000; // 10s upright cancel window
 const unsigned long COOLDOWN_MS           = 3000;  // 3s post-cancel cooldown
-const unsigned long TELEMETRY_INTERVAL_MS = 1500;  // 1.5s packet interval
+const unsigned long TELEMETRY_INTERVAL_MS = 1000;  // Send sensor packet once per second
 
 volatile bool lastSendSuccess = false;
 
