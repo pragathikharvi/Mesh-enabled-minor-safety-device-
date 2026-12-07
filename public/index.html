@@ -562,6 +562,10 @@ if(history.length===0){ctx.textAlign='center';ctx.fillStyle='#89a6b8';ctx.font='
 if(history.length>1){ctx.beginPath();history.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.lineTo(x(history.length-1),y(lower));ctx.lineTo(x(0),y(lower));ctx.closePath();const grad=ctx.createLinearGradient(0,margin.t,0,h-margin.b);grad.addColorStop(0,metric==='ch4'?'rgba(77,224,189,.19)':metric==='co'?'rgba(88,190,255,.19)':'rgba(169,156,255,.19)');grad.addColorStop(1,'rgba(12,31,46,0)');ctx.fillStyle=grad;ctx.fill();ctx.beginPath();history.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.stroke();ctx.beginPath();ctx.fillStyle=col;ctx.arc(x(history.length-1),y(history.at(-1)),4,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.fillStyle=col+'30';ctx.arc(x(history.length-1),y(history.at(-1)),8,0,Math.PI*2);ctx.fill()}
 }
 const ZONES=[{anchor:'A1',zone:'Upper gallery · Zone A',depth:20,rssi:-48,hop:2},{anchor:'A2',zone:'Mid junction · Zone B',depth:50,rssi:-51,hop:3},{anchor:'A3',zone:'Lower drift · Zone C',depth:80,rssi:-54,hop:4}];
+// Tune these against measured RSSI at known points. One base station gives an approximate near/mid/far zone, not a reliable floor fix.
+const LIVE_RSSI_THRESHOLDS=Object.freeze({nearDbm:-55,midDbm:-70,hysteresisDb:3});
+window.MINESHIELD_RSSI_THRESHOLDS=LIVE_RSSI_THRESHOLDS;
+function estimateRssiBand(rssi){return rssi>=LIVE_RSSI_THRESHOLDS.nearDbm?'near':rssi>=LIVE_RSSI_THRESHOLDS.midDbm?'mid':'far'}
 function setHelmetZone(id,index){if(state.collapse){showToast('Collapse drill: no new location packets; showing last-known zone.');return}const n=state.nodes[id],z=ZONES[index];if(!n||!z)return;n.anchor=z.anchor;n.zone=z.zone;n.depth=z.depth;n.rssi=z.rssi;n.hop=z.hop;n.lastSeen=now();n.lastRoute=id+' → '+(index===2?'A3 → A2 → A1':index===1?'A2 → A1':'A1')+' → Gateway';event('info',id+' location updated',`RSSI demo: ${z.zone}, reference depth ≈ ${z.depth} m. Route: ${n.lastRoute}`,id);selectedMapSite=null;state.node=id;render();window.__MINE_3D?.setHelmetZone?.(id,index);showToast(id+' last-seen zone: '+z.zone+' · ≈'+z.depth+'m')}
 function simulate(type){if(state.source!=='demo'){state.source='demo';state.freshCount=0;showToast('Switched to simulation for a safe mock drill.')}if(type==='collapse'){state.collapse=true;const lost=state.nodes['H-02'];lost.status='unknown';lost.motion='Signal lost';event('critical','POST-COLLAPSE RESCUE DRILL','No prediction: simulated tunnel collapse blocks H-02 radio route. Last-known '+lost.zone+' at ≈ '+lost.depth+' m, last received '+lost.lastSeen+'.','H-02');event('warning','Mesh link interrupted','H-02 cannot report updated position; rescue map retains last successful anchor/depth.','H-02');state.node='H-02';selectedMapSite=null;render();showToast('Collapse simulated · showing LAST-KNOWN location');return}
 const id=state.node||'H-01',n=state.nodes[id];if(state.collapse){showToast('Reset collapse drill before sending a new packet');return}n.status='danger';n.lastSeen=now();
@@ -594,7 +598,10 @@ let selectedMapSite=null;
 function renderMapInspector(){const e=$('#mapInspector');if(!e)return;
 if(selectedMapSite){const x=mapMeta[selectedMapSite];if(x){e.innerHTML=`<div class="inspector-kicker">${esc(x.kind)}</div><div class="inspector-marker"><strong>${esc(x.name)}</strong><span class="status-tag">MAP FEATURE</span></div><p class="inspector-zone">${esc(x.zone)}</p><p style="font-size:12px;line-height:1.65;color:#a8c5d4">${esc(x.desc)}</p><div class="inspector-help">Choose a helmet marker to view its last-known zone and reference depth.</div>`;return}}
 const n=state.nodes[state.node];if(!n)return;const lost=state.collapse&&n.id==='H-02';
-e.innerHTML=`<div class="inspector-kicker">⛑ ESP32 SMART HELMET / ${state.source==='demo'?'SIMULATION':'LAB FEED'}</div><div class="inspector-marker"><strong>${esc(n.id)}</strong><span class="status-tag ${n.status==='danger'?'danger':n.status==='unknown'?'warning':''}">${lost?'LINK LOST':esc(statusOf(n))}</span></div><p class="inspector-zone">${esc(n.zone)}</p><div class="depth-display"><span>ESTIMATED DEPTH</span><b>≈ ${n.depth} <small>metres</small></b><em>Reference depth of ${esc(n.anchor)} · not precise positioning</em></div><div class="inspector-table"><div><small>Target gas / demo</small><strong>${fmt(n.ch4,0)} / 100</strong></div><div><small>Gas alarm</small><strong>${esc(n.gasAlert)}</strong></div><div><small>Motion / fall</small><strong>${esc(n.motion)}</strong></div><div><small>RSSI / last anchor</small><strong>${fmt(n.rssi,0)} dBm · ${esc(n.anchor)}</strong></div></div><div class="inspector-help"><b>${lost?'LAST-KNOWN LOCATION — NO LIVE TRACKING':'ESP-NOW multi-hop route'}:</b> ${esc(n.lastRoute)}<br><b>Last packet:</b> ${esc(n.lastSeen)} IST<br>${lost?'The collapse simulation interrupts this helmet’s mesh link. Its position cannot update until connectivity returns.':'Helmet sensor → nearby fixed anchor(s) → surface gateway → main station.'}<br>GPS does not work underground. Zone/depth are schematic estimates.</div><button class="btn btn-primary inspector-action" data-nav="sensors">Open helmet diagnostics →</button>`;}
+const liveDirect=state.source==='hardware'&&n.anchor==='BASE_STATION'&&Number.isFinite(n.rssi)&&n.rssi<0;
+const displayZone=liveDirect?'RSSI estimate · '+estimateRssiBand(n.rssi).toUpperCase()+' from base station':n.zone;
+const depthMarkup=liveDirect?'<span>FLOOR</span><b>Unknown</b><em>One base-station RSSI cannot determine the floor.</em>':`<span>ESTIMATED DEPTH</span><b>≈ ${n.depth} <small>metres</small></b><em>Reference depth of ${esc(n.anchor)} · not precise positioning</em>`;
+e.innerHTML=`<div class="inspector-kicker">⛑ ESP32 SMART HELMET / ${state.source==='demo'?'SIMULATION':'LAB FEED'}</div><div class="inspector-marker"><strong>${esc(n.id)}</strong><span class="status-tag ${n.status==='danger'?'danger':n.status==='unknown'?'warning':''}">${lost?'LINK LOST':esc(statusOf(n))}</span></div><p class="inspector-zone">${esc(displayZone)}</p><div class="depth-display">${depthMarkup}</div><div class="inspector-table"><div><small>Target gas / demo</small><strong>${fmt(n.ch4,0)} / 100</strong></div><div><small>Gas alarm</small><strong>${esc(n.gasAlert)}</strong></div><div><small>Motion / fall</small><strong>${esc(n.motion)}</strong></div><div><small>RSSI / last anchor</small><strong>${fmt(n.rssi,0)} dBm · ${esc(n.anchor)}</strong></div></div><div class="inspector-help"><b>${lost?'LAST-KNOWN LOCATION — NO LIVE TRACKING':'ESP-NOW multi-hop route'}:</b> ${esc(n.lastRoute)}<br><b>Last packet:</b> ${esc(n.lastSeen)} IST<br>${liveDirect?'Marker placement is an approximate near/mid/far RSSI band, not a measured coordinate.':lost?'The collapse simulation interrupts this helmet’s mesh link. Its position cannot update until connectivity returns.':'Helmet sensor → nearby fixed anchor(s) → surface gateway → main station.'}<br>GPS does not work underground. Zone/depth are schematic estimates.</div><button class="btn btn-primary inspector-action" data-nav="sensors">Open helmet diagnostics →</button>`;}
 function initMineMap(){renderMapInspector();}
 function setMapLayer(layer){if(!['all','surface','underground'].includes(layer))return;$$('.mine-layout').forEach(svg=>svg.dataset.layer=layer);$$('.layer-button').forEach(b=>b.classList.toggle('active',b.dataset.layer===layer));}
 
@@ -794,7 +801,24 @@ const workerSpecs=[
  {id:'H-02',color:'#ffca72',zone:'Upper east gallery',task:'Equipment check',a:[1.25,-.81,3.49],b:[5.05,-.81,3.49],cycle:30000,offset:7500},
  {id:'H-03',color:'#a9a1ff',zone:'Lower east drift',task:'Worksite survey',a:[.88,-2.63,3.51],b:[4.97,-2.63,3.51],cycle:35000,offset:15000}
 ];
-let selectedWorker='H-01',workerClock=0,lastWorkerFrame=0,lastWorkerUI=0;
+const LIVE_FLOOR_POSITIONS={B1:{pos:[-4.13,-.55,3.50],label:'B1 · anchor estimate'},B2:{pos:[.13,-2.18,3.50],label:'B2 · anchor estimate'},B3:{pos:[3.68,-2.18,3.50],label:'B3 · anchor estimate'}};
+function liveTelemetryPosition(w,node){
+ if(node?.floor&&LIVE_FLOOR_POSITIONS[node.floor]){const p=LIVE_FLOOR_POSITIONS[node.floor];w.livePosition=p.pos.slice();w.liveLocationLabel=p.label;return {pos:w.livePosition,motion:'LIVE · '+p.label,label:p.label}}
+ const rssi=node?.rssi,thresholds=window.MINESHIELD_RSSI_THRESHOLDS||{nearDbm:-55,midDbm:-70,hysteresisDb:3};
+ if(typeof rssi==='number'&&Number.isFinite(rssi)&&rssi<0&&rssi>=-120){
+  let band=rssi>=thresholds.nearDbm?'near':rssi>=thresholds.midDbm?'mid':'far';
+  if(w.liveBand==='near'&&rssi>=thresholds.nearDbm-thresholds.hysteresisDb)band='near';
+  else if(w.liveBand==='mid'&&rssi<thresholds.nearDbm-thresholds.hysteresisDb&&rssi>=thresholds.midDbm-thresholds.hysteresisDb)band='mid';
+  else if(w.liveBand==='far'&&rssi<thresholds.midDbm+thresholds.hysteresisDb)band='far';
+  w.liveBand=band;
+  const t=band==='near'?0:band==='mid'?0.5:1;
+  w.livePosition=w.a.map((v,i)=>v+(w.b[i]-v)*t);
+  w.liveLocationLabel='RSSI estimate · '+band.toUpperCase()+' · '+rssi+' dBm';
+ }
+ const pos=w.livePosition||w.a.slice(),label=w.liveLocationLabel||'Waiting for a valid RSSI reading';
+ return {pos,motion:'LIVE · '+label,label};
+}
+let selectedWorker='H-01',workerClock=0,lastWorkerFrame=0,lastWorkerUI=0,lastWorkerMode=null;
 for(const w of workerSpecs){
  const b=document.createElement('button');b.type='button';b.className='worker-pointer';b.dataset.worker=w.id;b.style.setProperty('--worker-color',w.color);
  b.setAttribute('aria-label','Track helmet worn by worker '+w.id+' in '+w.zone);
@@ -888,9 +912,14 @@ function normalWorkerPosition(w){
 function renderWorkers(updateText=false){
  const basis=basisNow(),state=window.__MINE_BRIDGE?.getState?.(),collapsed=!!state?.collapse;
  const underground=layer!=='surface';
+ const hardwareMode=state?.source==='hardware'||state?.source==='stale';
+ const workerModeLabel=state?.source==='hardware'?'Live helmet · RSSI location is approximate; floor needs a floor anchor':state?.source==='stale'?'Live feed stale · showing last-known RSSI location':(accelerated?'WebGL':'Software')+' 3D mine map · 3 worker pointers moving · demonstration positions only';
+ if(status&&workerModeLabel!==lastWorkerMode){status.textContent=workerModeLabel;lastWorkerMode=workerModeLabel;}
  for(const w of workerSpecs){
- const candidate=workerPosition(w);const disconnected=window.__MINE_MESH?.getPath(w.id)===null;const pos=disconnected?(window.__MINE_WORKER_LOCATIONS[w.id]?.world||candidate.pos):candidate.pos,motion=disconnected?'LAST KNOWN':candidate.motion,pix=project(pos,basis);
- const lost=(collapsed&&w.id==='H-02')||window.__MINE_COMMAND?.getHelmetData?.()?.[w.id]?.alert==='collapse'||window.__MINE_MESH?.getPath(w.id)===null;const statusText=lost?'LAST KNOWN':state?.paused?'PAUSED':motion;
+ if(hardwareMode&&w.id!=='H-01'){w.pointer.style.display='none';w.row.style.display='none';continue}w.row.style.display='';
+ const liveMode=hardwareMode&&w.id==='H-01',liveNode=liveMode?state?.nodes?.[w.id]:null,liveLocation=liveMode?liveTelemetryPosition(w,liveNode):null;
+ const candidate=liveLocation||workerPosition(w);const disconnected=!liveMode&&window.__MINE_MESH?.getPath(w.id)===null;const pos=disconnected?(window.__MINE_WORKER_LOCATIONS[w.id]?.world||candidate.pos):candidate.pos,motion=disconnected?'LAST KNOWN':candidate.motion,pix=project(pos,basis);
+ const lost=!liveMode&&((collapsed&&w.id==='H-02')||window.__MINE_COMMAND?.getHelmetData?.()?.[w.id]?.alert==='collapse'||window.__MINE_MESH?.getPath(w.id)===null);const statusText=lost?'LAST KNOWN':state?.paused?'PAUSED':motion;
  // Freeze last-known location on link loss. Otherwise keep data synchronized
  // with the marker position on every worker movement frame.
  if(!lost){const geo=demoGeoreference(pos);window.__MINE_WORKER_LOCATIONS[w.id]={...geo,world:[...pos],motion,zone:w.zone,updatedAt:Date.now(),stopped:!!state?.paused||!!window.__MINE_COMMAND?.getHelmetData?.()?.[w.id]?.alert};}
@@ -898,17 +927,18 @@ function renderWorkers(updateText=false){
  const visible=underground&&pix.d>0&&pix.x>-20&&pix.x<canvas.clientWidth+20&&pix.y>-20&&pix.y<canvas.clientHeight+20;
  w.pointer.style.display=visible?'flex':'none';w.pointer.style.left=pix.x+'px';w.pointer.style.top=pix.y+'px';
  w.pointer.classList.toggle('is-flipped',pix.x>canvas.clientWidth-155);
- const cmdHelmet=window.__MINE_COMMAND?.getHelmetData?.()?.[w.id];
- w.pointer.classList.toggle('ms-gas-warning',!!cmdHelmet?.localGasAlert);w.pointer.classList.toggle('ms-evacuating',!!cmdHelmet?.levelGasAlert&&!cmdHelmet?.localGasAlert);w.pointer.classList.toggle('ms-fall-stopped',!!cmdHelmet?.alert);w.pointer.classList.toggle('ms-exit-staging',cmdHelmet?.evacuation?.status?.startsWith('AT '));
- w.pointer.classList.toggle('ms-critical-warning',!!cmdHelmet?.alert);
+ const cmdHelmet=window.__MINE_COMMAND?.getHelmetData?.()?.[w.id],liveAlert=liveMode&&state?.source==='hardware'&&liveNode?.status==='danger',liveType=String(liveNode?.alertType||'').toUpperCase();
+ const gasWarning=liveMode?liveAlert&&liveType.includes('GAS'):!!cmdHelmet?.localGasAlert,fallWarning=liveMode?liveAlert&&(liveType.includes('FALL')||liveType==='SOS'):!!cmdHelmet?.alert;
+ w.pointer.classList.toggle('ms-gas-warning',gasWarning);w.pointer.classList.toggle('ms-evacuating',!liveMode&&!!cmdHelmet?.levelGasAlert&&!cmdHelmet?.localGasAlert);w.pointer.classList.toggle('ms-fall-stopped',fallWarning);w.pointer.classList.toggle('ms-exit-staging',!liveMode&&cmdHelmet?.evacuation?.status?.startsWith('AT '));
+ w.pointer.classList.toggle('ms-critical-warning',liveMode?liveAlert:!!cmdHelmet?.alert);
  w.pointer.classList.toggle('ms-drill-target',window.__MINE_COMMAND?.getBroadcast?.()?.target===w.id);
  w.pointer.classList.toggle('is-tracked',selectedWorker===w.id);w.pointer.classList.toggle('is-last-known',lost);
  w.row.classList.toggle('is-tracked',selectedWorker===w.id);
- if(updateText){const label=lost?'⚠ LAST KNOWN · LINK LOST':cmdHelmet?.alert?'⛔ POSITION FROZEN · '+cmdHelmet.alert.toUpperCase():cmdHelmet?.localGasAlert?'🔴 GAS SOURCE · '+(cmdHelmet.evacuation?.progress??0)+'% EXIT':cmdHelmet?.levelGasAlert?'↖ EVACUATING · '+(cmdHelmet.evacuation?.progress??0)+'%':statusText;w.pointer.querySelector('.worker-motion').textContent=label;w.row.querySelector('.worker-track-state').textContent=label;}
+ if(updateText){const label=liveMode?(liveAlert?'⚠ '+(liveType||'WARNING'):liveLocation.label):lost?'⚠ LAST KNOWN · LINK LOST':cmdHelmet?.alert?'⛔ POSITION FROZEN · '+cmdHelmet.alert.toUpperCase():cmdHelmet?.localGasAlert?'🔴 GAS SOURCE · '+(cmdHelmet.evacuation?.progress??0)+'% EXIT':cmdHelmet?.levelGasAlert?'↖ EVACUATING · '+(cmdHelmet.evacuation?.progress??0)+'%':statusText;w.pointer.querySelector('.worker-motion').textContent=label;w.row.querySelector('.worker-track-state').textContent=label;}
  if(selectedWorker===w.id&&updateText){
  renderSafety();
  const pct=Math.round((pos[0]+6.1)/12.2*100);
- workerDetail.innerHTML='<b>'+w.id+' · '+w.task+'</b><br>📍 '+w.zone+' · '+(statusText==='LAST KNOWN'?'Link unavailable; last-known demo location':cmdHelmet?.alert?'MAP POSITION FROZEN · LAST KNOWN':cmdHelmet?.evacuation?cmdHelmet.evacuation.status+' · '+cmdHelmet.evacuation.progress+'% toward '+evacExitName(w):'Tracking '+statusText.toLowerCase())+'<br>Position along mine section: <b>'+pct+'%</b> · simulated, not surveyed';
+ workerDetail.innerHTML=liveMode?'<b>'+w.id+' · Live RSSI estimate</b><br>📍 '+liveLocation.label+'<br>Position along the shown route: <b>'+pct+'%</b> · approximate, not a surveyed coordinate': '<b>'+w.id+' · '+w.task+'</b><br>📍 '+w.zone+' · '+(statusText==='LAST KNOWN'?'Link unavailable; last-known demo location':cmdHelmet?.alert?'MAP POSITION FROZEN · LAST KNOWN':cmdHelmet?.evacuation?cmdHelmet.evacuation.status+' · '+cmdHelmet.evacuation.progress+'% toward '+evacExitName(w):'Tracking '+statusText.toLowerCase())+'<br>Position along mine section: <b>'+pct+'%</b> · simulated, not surveyed';
  }
  }
 }

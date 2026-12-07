@@ -19,7 +19,7 @@
 // The MAC below matches the base station address already used by anchor_node.ino.
 // Verify it against the BASE_STATION MAC printed in its Serial Monitor.
 uint8_t baseStationMac[] = {0xB4, 0xA6, 0x4A, 0x72, 0x20, 0xB8};
-const uint8_t WIFI_CHANNEL = 1; // Must match BASE_STATION's Wi-Fi router channel
+const uint8_t WIFI_CHANNEL = 6; // Must match BASE_STATION's Wi-Fi router channel
 
 // ---------------------------------------------------------------------------
 // PIN DEFINITIONS (HELMET_01)
