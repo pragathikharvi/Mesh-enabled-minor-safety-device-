@@ -49,6 +49,7 @@ volatile uint8_t rxTail = 0;
 WiFiClientSecure secureClient;
 HTTPClient telemetryHttp;
 bool telemetryHttpReady = false;
+unsigned long lastWifiRetry = 0;
 
 bool beginTelemetryHttp() {
   if (WiFi.status() != WL_CONNECTED || strlen(SERVER_URL) == 0) return false;
@@ -167,7 +168,16 @@ void loop() {
 
     Serial.println(jsonPayload);
 
-    if (strlen(SERVER_URL) > 0 && WiFi.status() == WL_CONNECTED) {
+    if (strlen(SERVER_URL) == 0) {
+      Serial.println("[WARN] HTTPS POST skipped: SERVER_URL is empty");
+    } else if (WiFi.status() != WL_CONNECTED) {
+      Serial.printf("[WARN] HTTPS POST skipped: Wi-Fi disconnected (status=%d)\n", WiFi.status());
+      if (millis() - lastWifiRetry >= 10000) {
+        lastWifiRetry = millis();
+        Serial.println("[INFO] Retrying Wi-Fi connection...");
+        WiFi.reconnect();
+      }
+    } else {
       if (!telemetryHttpReady) telemetryHttpReady = beginTelemetryHttp();
       if (telemetryHttpReady) {
         const unsigned long postStarted = millis();
@@ -180,7 +190,7 @@ void loop() {
           telemetryHttpReady = false;
         }
       } else {
-        Serial.println("[WARN] Telemetry HTTP client unavailable; will retry on next packet");
+        Serial.println("[WARN] HTTPS POST skipped: HTTP client unavailable; will retry on next packet");
       }
     }
   }
